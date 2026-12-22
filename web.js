@@ -241,10 +241,10 @@ const POS = { POR: 'Portero', DEF: 'Defensa', MED: 'Centrocampista', DEL: 'Delan
 
 /* ---------- Estado ---------- */
 const KEY = 'golmetria-espn-v1';
-const S = { lg: 'esp.1', lc: {}, ab: {}, t: {}, cs: {}, rs: {}, cj: {}, n: 10, scope: 'all', venue: 'all', show: ['gf', 'ga', 'ct', 'cf', 'yf', 'sf', 'ff'], per: {}, open: null,
+const S = { lg: 'esp.1', lc: {}, ab: {}, t: {}, cs: {}, rs: {}, cj: {}, cv: {}, cl: {}, n: 10, scope: 'all', venue: 'all', show: ['gf', 'ga', 'ct', 'cf', 'yf', 'sf', 'ff'], per: {}, open: null,
   tn: 10, tv: 'all', tm: 'ct', ts: 'min', pn: 0, pt: '', pp: '', ps: 'g', plim: 30, pl: null, dk: 'sot', dx: null };
 try { const o = JSON.parse(localStorage.getItem(KEY) || '{}'); if (o && typeof o === 'object') Object.assign(S, o); } catch (e) { /* sin localStorage */ }
-for (const k of ['lc', 'ab', 't', 'cs', 'rs', 'cj', 'per']) if (!S[k] || typeof S[k] !== 'object' || Array.isArray(S[k])) S[k] = {};
+for (const k of ['lc', 'ab', 't', 'cs', 'rs', 'cj', 'cv', 'cl', 'per']) if (!S[k] || typeof S[k] !== 'object' || Array.isArray(S[k])) S[k] = {};
 const save = () => { try { localStorage.setItem(KEY, JSON.stringify({ ...S, pl: null, open: null })); } catch (e) { /* nada */ } };
 S.open = null; S.pl = null;
 // parejas por defecto de las grandes ligas; en el resto, el próximo partido
@@ -279,6 +279,10 @@ function fix(L) {
 const ICON = {
   swap: '<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 8h15l-4-4M20 16H5l4 4"/></svg>',
   x: '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg>',
+  pct: '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="M5 19L19 5"/><circle cx="7" cy="7" r="2.5"/><circle cx="17" cy="17" r="2.5"/></svg>',
+  sun: '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="4.5"/><path d="M12 2v2.5M12 19.5V22M2 12h2.5M19.5 12H22M4.9 4.9l1.8 1.8M17.3 17.3l1.8 1.8M4.9 19.1l1.8-1.8M17.3 6.7l1.8-1.8"/></svg>',
+  moon: '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 14.5A8.5 8.5 0 0 1 9.5 4a8.5 8.5 0 1 0 10.5 10.5z"/></svg>',
+  bars: '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="M5 20V12M12 20V5M19 20v-9M3 20h18"/></svg>',
   cmp: '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" aria-hidden="true"><path d="M5 20V11M12 20V4M19 20v-6"/></svg>',
 };
 const TT = id => T[id] ?? { id, n: '?', s: '?', ab: '?', c1: '#55625a', c2: '#ffffff', tx: '#fff', logo: '' };
@@ -337,34 +341,48 @@ function statCard(L, m, sides, ctx, h, multi) {
     top = `<div class="avg"><span><b class="num">${vals[0].length ? f1(a) : '—'}</b> <span class="mut">de media</span></span><span></span><span class="mut">Media de ${ln}: <b>${la ? f1(la) : '—'}</b></span></div>
     <p class="sent">${vals[0].length && la ? (Math.abs(d) < 2 ? `<b>${esc(sides[0].T.n)}</b> está en la media de ${ln}.` : `<b>${esc(sides[0].T.n)}</b> está un ${Math.abs(d)}% ${d > 0 ? 'por encima' : 'por debajo'} de la media de ${ln}.`) : vals[0].length ? '' : 'Sin partidos con este dato.'}</p>`;
   }
-  const isOpen = (i, x) => S.open && S.open.c === ctx && S.open.k === m.k && S.open.i === i && S.open.x === x;
-  const rows = th.map(x => `<tr><th scope="row">Más de ${f1(x)}</th>${sides.map((s, i) => {
-    const n = vals[i].length, k = vals[i].filter(o => o.v > x).length, pc = pct(k, n);
-    return `<td><button type="button" class="cell${pc >= 70 ? ' hi' : ''}" style="--p:${Math.max(pc, 3)}%" data-o="${ctx}|${m.k}|${i}|${x}" aria-pressed="${isOpen(i, x)}" aria-label="${esc(s.T.n)}, más de ${f1(x)}: ${k} de ${n} partidos" ${n ? '' : 'disabled'}>${n ? pc + '%' : '—'}<small>${k}/${n}</small></button></td>`;
-  }).join('')}</tr>`).join('');
-  const miss = sides.reduce((a, s, i) => a + s.l.length - vals[i].length, 0);
-  let det = '';
-  const o = S.open;
-  if (o && o.c === ctx && o.k === m.k && th.includes(o.x) && sides[o.i] && vals[o.i].length) {
-    const s = sides[o.i], list = [...vals[o.i]].reverse(), k = list.filter(z => z.v > o.x).length;
-    const items = list.map(({ x, v }) => {
-      const O = TT(x.opp), hn = TT(x.m.h).n, an = TT(x.m.a).n, dt = x.m.dt, nt = scNote(x.m);
-      return { v, ok: v > o.x, code: h ? `${String(dt.getMonth() + 1).padStart(2, '0')}/${String(dt.getFullYear()).slice(2)}` : O.ab, c1: O.c1, c2: O.c2,
-        aria: `${fd(x.m)}, ${x.home ? 'en casa' : 'fuera'} contra ${O.n}: ${v}`,
-        tip: `<b>${esc(fd(x.m))}</b> · ${esc(cshort(x.m))}${isCur(x.m) ? '' : ' · temp. ' + ssl(x.m)}<br>${esc(hn)} ${sc90(x.m)} ${esc(an)}${nt ? `<br><small>${esc(nt)}</small>` : ''}<br>${esc(m.n)}: <b>${v}</b>`,
-        row: [fd(x.m), `${hn} ${sc90(x.m)} ${an}${multi ? ' · ' + cshort(x.m) : ''}`, v] };
-    });
-    PEND.push({ items, x: o.x, col: s.col, label: `${s.T.n}: ${m.n} por partido, más de ${f1(o.x)} en ${k} de ${list.length}` });
-    det = `<div class="detail"><div class="dhd"><div><span class="tn">${badge(s.T, 26)}<b>${esc(s.T.n)} · más de ${f1(o.x)}</b></span><div class="mut">${k} de ${list.length} partidos (${pct(k, list.length)}%) · del más antiguo al más reciente</div></div><button type="button" class="x" data-close-open aria-label="Cerrar detalle">${ICON.x}</button></div>
-    <div class="chart" data-c="${PEND.length - 1}"></div>
-    <div class="lgd"><span><i style="background:${s.col}"></i>Supera la línea</span><span><i style="background:var(--sub)"></i>No la supera</span><span><i class="dash"></i>Línea ${f1(o.x)}</span></div>
-    <details><summary>Ver datos de cada partido</summary><div class="scroll"><table class="tbl"><thead><tr><th>Fecha</th><th class="l">Partido</th><th>${esc(m.n)}</th></tr></thead><tbody>${items.map(i => `<tr><td>${esc(i.row[0])}</td><td class="l">${esc(i.row[1])}</td><td>${i.v}${i.ok ? ' ✓' : ''}</td></tr>`).join('')}</tbody></table></div></details></div>`;
+  // Cada tarjeta se ve como porcentajes (tabla "Más de X") o como gráfica partido a partido.
+  // Al pulsar un porcentaje se abre la gráfica con esa línea; en la gráfica se elige la línea y se ve su porcentaje.
+  const mode = S.cv[pk] === 'chart' ? 'chart' : 'pct';
+  const tabs = `<div class="seg vt" role="group" aria-label="${esc(`Ver ${m.n} como`)}">${[['pct', ICON.pct, 'Porcentajes'], ['chart', ICON.bars, 'Gráfica']].map(([v, ic, t]) =>
+    `<button type="button" data-cv="${pk}" data-v="${v}" aria-pressed="${mode === v}">${ic}<span>${t}</span></button>`).join('')}</div>`;
+  const cnt2 = (i, x) => { const n = vals[i].length, k = vals[i].filter(o => o.v > x).length; return { n, k, pc: pct(k, n) }; };
+  const missN = sides.reduce((a, s, i) => a + s.l.length - vals[i].length, 0);
+  const miss = missN ? `<p class="mut miss">ESPN no tiene este dato${p === 'ft' ? '' : ' por partes'} en ${plural(missN, 'partido')}: se cuentan solo los que lo tienen.</p>` : '';
+  let body;
+  if (mode === 'pct') {
+    const rows = th.map(x => `<tr><th scope="row">Más de ${f1(x)}</th>${sides.map((s, i) => {
+      const { n, k, pc } = cnt2(i, x);
+      return `<td><button type="button" class="cell${pc >= 70 ? ' hi' : ''}" style="--p:${Math.max(pc, 3)}%" data-o="${pk}|${x}" aria-label="${esc(s.T.n)}, más de ${f1(x)}: ${k} de ${n} partidos. Ver gráfica" ${n ? '' : 'disabled'}>${n ? pc + '%' : '—'}<small>${k}/${n}</small></button></td>`;
+    }).join('')}</tr>`).join('');
+    body = `<table class="thr"><thead><tr><td></td>${sides.map(s => `<th scope="col"><span class="tn">${badge(s.T, 22)}${esc(s.T.ab)}</span></th>`).join('')}</tr></thead><tbody>${rows}</tbody></table>
+    ${miss}<p class="mut hint">Pulsa un porcentaje para ver su gráfica partido a partido.</p>`;
+  } else {
+    // línea elegida; si no hay, la más cercana a la media
+    const mu = avg(av.filter((_, i) => vals[i].length));
+    const x = th.includes(S.cl[pk]) ? S.cl[pk] : th.reduce((b, v) => Math.abs(v - mu) < Math.abs(b - mu) ? v : b, th[0]);
+    const chips = `<div class="lines" role="group" aria-label="Línea">${th.map(v => `<button type="button" class="lc" data-cl="${pk}" data-v="${v}" aria-pressed="${v === x}" aria-label="${esc(`Más de ${f1(v)}: ${sides.map((s, i) => { const c = cnt2(i, v); return `${s.T.n} ${c.n ? c.pc + '%' : 'sin datos'}`; }).join(', ')}`)}"><b>+${f1(v)}</b><span>${sides.map((s, i) => { const c = cnt2(i, v); return `<i style="color:${s.col}">${c.n ? c.pc + '%' : '—'}</i>`; }).join('')}</span></button>`).join('')}</div>`;
+    const charts = sides.map((s, i) => {
+      const list = [...vals[i]].reverse(), { n, k, pc } = cnt2(i, x);
+      if (!n) return `<div class="ch1"><div class="chh"><span class="tn">${badge(s.T, 22)}<b>${esc(s.T.n)}</b></span></div><p class="empty">Sin partidos con este dato.</p></div>`;
+      const items = list.map(({ x: xx, v }) => {
+        const O = TT(xx.opp), hn = TT(xx.m.h).n, an = TT(xx.m.a).n, dt = xx.m.dt, nt = scNote(xx.m);
+        return { v, ok: v > x, code: h ? `${String(dt.getMonth() + 1).padStart(2, '0')}/${String(dt.getFullYear()).slice(2)}` : O.ab, c1: O.c1, c2: O.c2, logo: O.logo,
+          aria: `${fd(xx.m)}, ${xx.home ? 'en casa' : 'fuera'} contra ${O.n}: ${v}`,
+          tip: `<b>${esc(fd(xx.m))}</b> · ${esc(cshort(xx.m))}${isCur(xx.m) ? '' : ' · temp. ' + ssl(xx.m)}<br>${esc(hn)} ${sc90(xx.m)} ${esc(an)}${nt ? `<br><small>${esc(nt)}</small>` : ''}<br>${esc(m.n)}: <b>${v}</b>`,
+          row: [fd(xx.m), `${hn} ${sc90(xx.m)} ${an}${multi ? ' · ' + cshort(xx.m) : ''}`, v] };
+      });
+      PEND.push({ items, x, col: s.col, label: `${s.T.n}: ${m.n} por partido, más de ${f1(x)} en ${k} de ${n}` });
+      return `<div class="ch1"><div class="chh"><span class="tn">${badge(s.T, 22)}<b>${esc(s.T.n)}</b></span><span class="chp"><b style="color:${s.col}">${pc}%</b> <span class="mut">· ${k} de ${n} con más de ${f1(x)}</span></span></div>
+       <div class="chart" data-c="${PEND.length - 1}"></div>
+       <details class="rows"><summary>Ver datos de cada partido</summary><div class="scroll"><table class="tbl"><thead><tr><th>Fecha</th><th class="l">Partido</th><th>${esc(m.n)}</th></tr></thead><tbody>${[...items].reverse().map(it => `<tr><td>${esc(it.row[0])}</td><td class="l">${esc(it.row[1])}</td><td>${it.v}${it.ok ? ' ✓' : ''}</td></tr>`).join('')}</tbody></table></div></details></div>`;
+    }).join('');
+    body = `${chips}${charts}
+    <div class="lgd"><span><i style="background:${sides.length > 1 ? 'linear-gradient(90deg,var(--a) 50%,var(--b) 50%)' : sides[0].col}"></i>Supera la línea</span><span><i style="background:var(--sub)"></i>No la supera</span><span><i class="dash"></i>Línea ${f1(x)}</span></div>
+    ${miss}<p class="mut hint">Pulsa otra línea para ver su porcentaje, o una barra para ver el partido. Del partido más antiguo (izquierda) al más reciente.</p>`;
   }
-  return `<article class="card stat"><div class="hd"><h3>${esc(m.n)}</h3>${hasHalf ? seg(pk, [['ft', 'Partido'], ['1', '1ª parte'], ['2', '2ª parte']], p, 'Periodo de ' + m.n, 'per') : ''}</div>
-  ${hasHalf ? '' : '<p class="mut nohalf">ESPN no da este dato por partes en estos partidos.</p>'}${top}
-  <table class="thr"><thead><tr><td></td>${sides.map(s => `<th scope="col"><span class="tn">${badge(s.T, 22)}${esc(s.T.ab)}</span></th>`).join('')}</tr></thead><tbody>${rows}</tbody></table>
-  ${miss ? `<p class="mut miss">ESPN no tiene este dato${p === 'ft' ? '' : ' por partes'} en ${plural(miss, 'partido')}: se cuentan solo los que lo tienen.</p>` : ''}
-  <p class="mut" style="margin:6px 0 0;font-size:14px">Pulsa un porcentaje para verlo partido a partido.</p>${det}</article>`;
+  return `<article class="card stat" id="st-${pk}"><div class="hd"><h3>${esc(m.n)}</h3>${tabs}</div>
+  ${hasHalf ? `<div class="pseg">${seg(pk, [['ft', 'Partido'], ['1', '1ª parte'], ['2', '2ª parte']], p, 'Periodo de ' + m.n, 'per')}</div>` : '<p class="mut nohalf">ESPN no da este dato por partes en estos partidos.</p>'}${top}${body}</article>`;
 }
 
 /* ---------- Gráfico de barras por partido ---------- */
@@ -372,7 +390,7 @@ const barPath = (x, y, w, h, r) => `M${x},${y + h}V${y + r}Q${x},${y} ${x + r},$
 function draw(el) {
   const sp = el._spec; if (!sp) return;
   const W2 = el.clientWidth; if (!W2) return;
-  const H = el.clientHeight || 236, top = 22, bot = 46, n = sp.items.length, ph = H - top - bot, pad = 4, slot = (W2 - 2 * pad) / n, bw = Math.min(24, slot * .62);
+  const H = el.clientHeight || 236, top = 22, bot = 52, n = sp.items.length, ph = H - top - bot, pad = 4, slot = (W2 - 2 * pad) / n, bw = Math.min(24, slot * .62);
   const max = Math.max(sp.x + 1, ...sp.items.map(i => i.v)) * 1.1, yy = v => top + ph - ph * v / max;
   let s = `<svg width="${W2}" height="${H}" viewBox="0 0 ${W2} ${H}" role="img" aria-label="${esc(sp.label)}">`;
   sp.items.forEach((it, i) => {
@@ -380,8 +398,11 @@ function draw(el) {
     s += `<g class="bar" tabindex="0" data-i="${i}" role="img" aria-label="${esc(it.aria)}"><rect class="hit" x="${cx - slot / 2 + 1}" y="2" width="${slot - 2}" height="${H - 4}" rx="6"/>`;
     if (bh > 0) s += `<path d="${barPath(cx - bw / 2, yb, bw, bh, Math.min(4, bh))}" fill="${it.ok ? sp.col : 'var(--sub)'}"/>`;
     if (slot >= 16) s += `<text class="bv" x="${cx}" y="${yb - 6}">${it.v}</text>`;
-    s += `<circle cx="${cx}" cy="${top + ph + 14}" r="${Math.max(3, Math.min(8, slot / 2 - 1))}" fill="${it.c1}" stroke="${it.c2}" stroke-width="2"/>`;
-    if (slot >= String(it.code).length * 6.5 + 8) s += `<text class="bx" x="${cx}" y="${top + ph + 39}">${esc(it.code)}</text>`;
+    // escudo del rival (si no carga, un círculo con sus colores)
+    const r = Math.max(4, Math.min(11, slot / 2 - 2)), cy = top + ph + 16;
+    if (it.logo && r >= 7) s += `<circle cx="${cx}" cy="${cy}" r="${r}" fill="#fff" stroke="var(--line)" stroke-width="1" data-f="${esc(it.c1)}" data-s="${esc(it.c2)}"/><image href="${esc(it.logo)}" x="${cx - r * .78}" y="${cy - r * .78}" width="${r * 1.56}" height="${r * 1.56}" preserveAspectRatio="xMidYMid meet" onerror="var c=this.previousElementSibling;c.setAttribute('fill',c.dataset.f);c.setAttribute('stroke',c.dataset.s);c.setAttribute('stroke-width','2');this.remove()"/>`;
+    else s += `<circle cx="${cx}" cy="${cy}" r="${r}" fill="${it.c1}" stroke="${it.c2}" stroke-width="2"/>`;
+    if (slot >= String(it.code).length * 6.5 + 8) s += `<text class="bx" x="${cx}" y="${top + ph + 44}">${esc(it.code)}</text>`;
     s += '</g>';
   });
   const ty = yy(sp.x);
@@ -737,7 +758,7 @@ function dlgRender() {
   }).join('');
   const items = [...last].reverse().map(a => {
     const O = TT(a.x.opp), v = a.l[st.i];
-    return { v, ok: v > x, code: O.ab, c1: O.c1, c2: O.c2, aria: `${fd(a.x.m)} contra ${O.n}: ${v}`,
+    return { v, ok: v > x, code: O.ab, c1: O.c1, c2: O.c2, logo: O.logo, aria: `${fd(a.x.m)} contra ${O.n}: ${v}`,
       tip: `<b>${esc(fd(a.x.m))}</b> · ${esc(cshort(a.x.m))}<br>${esc(TT(a.x.m.h).n)} ${sc90(a.x.m)} ${esc(TT(a.x.m.a).n)}<br>${a.l[1] ? 'Titular' : 'Suplente'} · ${a.l[9] ? a.l[9] + ' minutos · ' : ''}${esc(st.n)}: <b>${v}</b>` };
   });
   dlg.innerHTML = `<div class="dlg"><div class="dhd"><span class="tn">${badge(t, 44)}<span><b style="font-size:26px">${esc(p.name)}</b><br><span class="mut">${esc([p.num, POS[p.pos], t.n].filter(Boolean).join(' · '))}</span></span></span><button type="button" class="x" data-dclose aria-label="Cerrar ficha">${ICON.x}</button></div>
@@ -814,11 +835,26 @@ function render() {
   if (f) { const el = D.querySelector(f); if (el) el.focus({ preventScroll: true }); }
 }
 const go = () => { save(); render(); };
+// tras cambiar una tarjeta de porcentajes a gráfica (o al revés), que siga a la vista
+const keepCard = (pk, focus) => {
+  const c = $('#st-' + pk); if (!c) return;
+  if (focus) c.querySelector(focus)?.focus({ preventScroll: true });
+  const r = c.getBoundingClientRect(); if (r.top < 70 || r.top > innerHeight - 120) c.scrollIntoView({ block: 'start' });
+};
+/* ---------- Tema claro u oscuro (por defecto, oscuro) ---------- */
+const THEME = 'golmetria-tema', themeBtn = $('#theme');
+function paintTheme() {
+  const dark = D.documentElement.dataset.theme !== 'light';
+  if (themeBtn) { themeBtn.innerHTML = dark ? ICON.sun : ICON.moon; themeBtn.setAttribute('aria-label', dark ? 'Cambiar a modo claro' : 'Cambiar a modo oscuro'); themeBtn.title = dark ? 'Modo claro' : 'Modo oscuro'; }
+  $('meta[name="theme-color"]')?.setAttribute('content', dark ? '#0b1f15' : '#173f2c');
+}
+paintTheme();
 const num = v => /^-?\d+$/.test(v) ? +v : v;
 const setComp = id => { CARRY = { to: id, t: S.t[S.lg], ab: S.ab[S.lg] }; S.lg = id; S.lc[COMP[id].country] = id; S.open = null; S.pt = ''; S.plim = 30; };
 D.addEventListener('click', e => {
   const b = e.target.closest('button'); if (!b) return;
   const d = b.dataset;
+  if (b.id === 'theme') { const t = D.documentElement.dataset.theme === 'light' ? 'dark' : 'light'; D.documentElement.dataset.theme = t; try { localStorage.setItem(THEME, t); } catch (er) { /* nada */ } paintTheme(); return; }
   if (dlg.contains(b)) {
     if ('dclose' in d) dlg.close();
     else if (d.dk) { S.dk = d.dk; S.dx = null; save(); dlgRender(); }
@@ -846,7 +882,9 @@ D.addEventListener('click', e => {
   if ('retry' in d) { for (const k in FAILED) delete FAILED[k]; if (idxErr) { location.reload(); return; } render(); return; }
   if (d.k) { S[d.k] = num(d.v); if (d.k === 'pn' || d.k === 'pp') S.plim = 30; go(); return; }
   if (d.per) { S.per[d.per] = d.v; if (S.open && d.per === S.open.c + S.open.k) S.open = null; go(); return; }
-  if (d.o) { const [c, k, i, x] = d.o.split('|'), o = { c, k, i: +i, x: +x }, s = S.open; S.open = s && s.c === o.c && s.k === o.k && s.i === o.i && s.x === o.x ? null : o; go(); return; }
+  if (d.o) { const [pk, x] = d.o.split('|'); S.cv[pk] = 'chart'; S.cl[pk] = +x; go(); keepCard(pk, `[data-cl="${pk}"][aria-pressed=true]`); return; }
+  if (d.cv) { S.cv[d.cv] = d.v; go(); keepCard(d.cv); return; }
+  if (d.cl) { S.cl[d.cl] = +d.v; go(); return; }
   if ('closeOpen' in d) { S.open = null; go(); return; }
   if (d.show) { const k = d.show; S.show = S.show.includes(k) ? S.show.filter(x => x !== k) : MET.map(m => m.k).filter(x => x === k || S.show.includes(x)); go(); return; }
   if (b.id === 'swap') { S.ab[S.lg] = [...S.ab[S.lg]].reverse(); S.open = null; go(); return; }

@@ -66,9 +66,13 @@ La página principal (`index.html`, diseño "Golmetría") tiene cuatro secciones
   sus enfrentamientos directos; casa y fuera o "A en casa · B fuera"; **solo esta competición o todas
   las competiciones** (en las copas, por defecto todas). Medias de goles, córners, tiros a puerta,
   amarillas y faltas; resultados (V/E/D, marca primero, ambos marcan, portería a cero, gana al
-  descanso); tablas "Más de X" para 13 estadísticas, con partido completo, 1ª parte y 2ª parte, y
-  gráfico partido a partido al pulsar un porcentaje; jugadores clave. Arriba, los próximos partidos de
-  la competición: al pulsar uno se comparan sus dos equipos.
+  descanso); 13 estadísticas con partido completo, 1ª parte y 2ª parte, cada una con una pestaña
+  arriba a la derecha para verla como **Porcentajes** (tabla "Más de X") o como **Gráfica** partido a
+  partido (con el escudo del rival bajo cada barra). Al pulsar un porcentaje se abre su gráfica; en la
+  gráfica se elige la línea (+0,5, +1,5…) y se ve su porcentaje. Jugadores clave. Arriba, los próximos
+  partidos de la competición: al pulsar uno se comparan sus dos equipos.
+- La web se abre en **modo oscuro**; el botón del sol/luna, junto a "En directo", cambia a modo claro y
+  el navegador lo recuerda.
 - **Clasificación** (`#clasificacion`): la oficial de ESPN, con las zonas (Champions, descenso…) y las
   sanciones de puntos; en las competiciones europeas, la fase liga y las eliminatorias. Las copas no
   tienen esta sección.
