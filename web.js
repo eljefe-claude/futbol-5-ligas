@@ -510,6 +510,12 @@ const roundCard = (L, open) => (g, i) => `<details class="card rd"${open && i < 
   return `<li><span class="d">${esc(m.dt.toLocaleDateString('es-ES', { day: 'numeric', month: 'short', year: '2-digit' }))}</span><span class="tie"><span class="tn${w === m.h ? ' w' : ''}"><button type="button" class="lk" data-team="${esc(m.h)}">${esc(H.n)}</button>${badge(H, 22)}</span><span class="sc">${m.ft[0]}-${m.ft[1]}</span><span class="tn${w === m.a ? ' w' : ''}">${badge(A, 22)}<button type="button" class="lk" data-team="${esc(m.a)}">${esc(A.n)}</button></span>${nt ? `<small class="mut">${esc(nt)}</small>` : ''}</span></li>`;
 }).join('')}</ol></details>`;
 
+// notas sobre los partidos que faltan en algunas copas
+const RNOTE = {
+  'esp.copa_del_rey': 'Solo aparecen los partidos con algún equipo de LaLiga: en los partidos entre equipos de categorías inferiores, ESPN no tiene todos los datos.',
+  'esp.super_cup': 'ESPN no da córners, faltas ni tiros por partes de la Supercopa. Al comparar, por defecto se usan también los partidos de LaLiga, Copa y competiciones europeas, que sí los tienen.',
+  'ita.coppa_italia': 'La ronda previa entre equipos de Serie C no aparece porque ESPN no tiene sus estadísticas.',
+};
 function vRounds(L) {
   const seasons = [...new Set(L.ms.map(m => m.season))].sort((a, b) => b - a);
   if (!seasons.includes(L.season) && L.next.length) seasons.unshift(L.season);
@@ -520,7 +526,7 @@ function vRounds(L) {
    ${seasons.length > 1 ? `<div class="ctrls" style="margin-bottom:0">${seg(L.id, seasons.slice(0, 6).map(s => [s, stxt(L, s)]), y, 'Edición', 'rs')}</div>` : ''}</div></section>
   <section class="wrap sec">${y === L.season ? nextCard(L) : ''}
    ${rr.length ? rr.map(roundCard(L, true)).join('') : '<p class="empty">Todavía no se ha jugado ningún partido de esta edición.</p>'}
-   <p class="mut" style="font-size:14px;margin:0">En negrita, el equipo que ganó el partido.${L.id === 'ita.coppa_italia' ? ' La ronda previa entre equipos de Serie C no aparece porque ESPN no tiene sus estadísticas.' : ''}</p></section>`;
+   <p class="mut" style="font-size:14px;margin:0">En negrita, el equipo que ganó el partido.${RNOTE[L.id] ? ' ' + RNOTE[L.id] : ''}</p></section>`;
 }
 
 /* ---------- Equipo ---------- */

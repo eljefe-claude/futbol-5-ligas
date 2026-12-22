@@ -12,7 +12,7 @@ Arriba se elige el país y, en el abanico que aparece debajo, la competición:
 
 | País | Competiciones |
 |---|---|
-| España | LaLiga |
+| España | LaLiga, Copa del Rey, Supercopa |
 | Inglaterra | Premier League, Championship, Carabao Cup |
 | Alemania | Bundesliga |
 | Italia | Serie A, Coppa Italia |
@@ -31,10 +31,20 @@ córners, faltas y tiros por partes en la gran mayoría de partidos de la tempor
 94 %, como en las grandes ligas; el resto son partidos en los que las jugadas de ESPN no cuadran con
 el total oficial y se dejan sin dato por partes).
 
+Dos excepciones en España:
+
+- **Copa del Rey:** solo se guardan los partidos en los que juega algún equipo de LaLiga. En ellos ESPN
+  tiene los córners por partes en el 91 % de esta temporada; en los partidos entre equipos de
+  categorías inferiores casi nunca los tiene.
+- **Supercopa:** ESPN tiene resultado, córners, faltas, tiros, tarjetas y jugadores de todos sus
+  partidos, pero no la jugada a jugada, así que no hay córners, faltas ni tiros por partes de sus
+  partidos (3 al año). Al comparar, por defecto se usan también los partidos de las demás
+  competiciones de cada equipo, que sí los tienen.
+
 Se dejaron fuera por faltarles datos (comprobado en diciembre de 2026): las segundas divisiones salvo
-la Championship, la Süper Lig, la Copa del Rey, la FA Cup, la DFB-Pokal, las supercopas, la Coupe de
-France, la Taça de Portugal y las ligas de Bélgica, Escocia, Austria, Grecia, Dinamarca, Suecia y
-Noruega. ESPN no ofrece la 2ª división portuguesa, la Taça da Liga, la Supertaça ni las copas turcas.
+la Championship, la Süper Lig, la FA Cup, la DFB-Pokal, las supercopas de Inglaterra, Alemania, Italia
+y Francia, la Coupe de France, la Taça de Portugal y las ligas de Bélgica, Escocia, Austria, Grecia,
+Dinamarca, Suecia y Noruega. ESPN no ofrece la 2ª división portuguesa, la Taça da Liga, la Supertaça ni las copas turcas.
 
 Además, `update-data.cjs` descarta las temporadas (en las copas, las rondas) en las que ESPN no tiene
 córners, faltas y tiros de al menos la mitad de los partidos, como la ronda previa de la Coppa Italia.

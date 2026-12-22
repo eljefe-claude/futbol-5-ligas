@@ -22,17 +22,27 @@
 const fs = require('fs');
 const path = require('path');
 
-// [id ESPN, nombre, nombre corto, país, tipo, temporadas anteriores que se guardan]
+// [id ESPN, nombre, nombre corto, país, tipo, temporadas anteriores que se guardan, liga]
 // tipo: league = liga, cup = copa, europe = competición europea
+// liga (opcional): solo se guardan los partidos en los que juega algún equipo de esa liga en esa temporada
 //
 // Solo están las competiciones en las que ESPN tiene todos los datos que usa la web: resultado, córners,
 // faltas, tiros, tiros a puerta y tarjetas de cada partido, estadísticas de los jugadores y córners,
 // faltas y tiros por partes (jugada a jugada) en la gran mayoría de partidos de la temporada actual.
 // Comprobado en diciembre de 2026. Se dejaron fuera por faltarles datos: las segundas divisiones salvo
-// la Championship, la Süper Lig, la Copa del Rey, la FA Cup, la DFB-Pokal, las supercopas, la Coupe de
-// France, la Taça de Portugal y las ligas de Bélgica, Escocia, Austria, Grecia, Dinamarca, Suecia y Noruega.
+// la Championship, la Süper Lig, la FA Cup, la DFB-Pokal, las supercopas de Inglaterra, Alemania, Italia
+// y Francia, la Coupe de France, la Taça de Portugal y las ligas de Bélgica, Escocia, Austria, Grecia,
+// Dinamarca, Suecia y Noruega.
+// Excepciones:
+// - Copa del Rey: solo los partidos con algún equipo de LaLiga (en ellos ESPN tiene los datos por partes
+//   en el 98 % de esta temporada; en los partidos entre equipos de categorías inferiores, casi nunca).
+// - Supercopa de España: ESPN tiene resultado, córners, faltas, tiros, tarjetas y jugadores de todos sus
+//   partidos, pero no la jugada a jugada, así que no hay córners, faltas ni tiros por partes. Se incluye
+//   porque se pidió expresamente; al comparar, la web usa también los partidos de las demás competiciones.
 const COMPS = [
   ['esp.1', 'LaLiga EA Sports', 'LaLiga', 'es', 'league', 5],
+  ['esp.copa_del_rey', 'Copa del Rey', 'Copa del Rey', 'es', 'cup', 5, 'esp.1'],
+  ['esp.super_cup', 'Supercopa de España', 'Supercopa', 'es', 'cup', 5],
   ['eng.1', 'Premier League', 'Premier League', 'en', 'league', 5],
   ['eng.2', 'EFL Championship', 'Championship', 'en', 'league', 5],
   ['eng.league_cup', 'Carabao Cup (Copa de la Liga)', 'Carabao Cup', 'en', 'cup', 5],
@@ -252,7 +262,18 @@ function roster(lg, teamId) {
   return rosterCache.get(teamId);
 }
 
-async function updateComp([id, name, short, country, type, past]) {
+// equipos de una liga por temporada (para el filtro "liga" de COMPS)
+function leagueTeams(lg) {
+  const d = read(`${lg}.json`);
+  if (!d) throw new Error(`falta data/${lg}.json`);
+  const by = {};
+  for (const m of d.matches) { const s = by[m.s] ??= new Set(); s.add(m.h); s.add(m.a); }
+  const cur = by[d.season] ??= new Set();
+  for (const t of d.current) cur.add(t);
+  return { by, season: d.season };
+}
+
+async function updateComp([id, name, short, country, type, past, lg]) {
   const t0 = Date.now(), r0 = requests;
   const prev = read(`${id}.json`) ?? {};
   const have = new Map((prev.matches ?? []).map(m => [m.id, m]));
@@ -303,7 +324,12 @@ async function updateComp([id, name, short, country, type, past]) {
   const full = m => ['c', 'f', 'sot', 'sh'].every(k => m.hs[k] != null && m.as[k] != null);
   const gkey = m => type === 'cup' ? m.s + '|' + (m.r ?? '') : String(m.s);
   const grp = {};
-  const all = [...have.values()].filter(m => m.s >= first);
+  const LT = lg ? leagueTeams(lg) : null;
+  const inLg = (s, t) => (LT.by[s] ?? LT.by[LT.season]).has(t);
+  const rel = (m, s) => !LT || inLg(s, m.h) || inLg(s, m.a);
+  const all = [...have.values()].filter(m => m.s >= first && rel(m, m.s));
+  if (LT) { const out = [...have.values()].filter(m => m.s >= first).length - all.length; if (out) console.error(`  ${id}: ${out} partidos sin equipos de ${lg} no se guardan`); }
+  for (let i = next.length - 1; i >= 0; i--) if (!rel(next[i], season)) next.splice(i, 1);
   for (const m of all) { const g = grp[gkey(m)] ??= [0, 0]; g[0]++; if (full(m)) g[1]++; }
   const keep = m => (type !== 'cup' && m.s === season) || grp[gkey(m)][1] * 2 >= grp[gkey(m)][0];
   const matches = all.filter(keep).sort((a, b) => a.d.localeCompare(b.d));
@@ -322,9 +348,12 @@ async function updateComp([id, name, short, country, type, past]) {
   for (const m of matches) if (m.s === season) { cur.add(m.h); cur.add(m.a); }
   for (const n of next) { cur.add(n.h); cur.add(n.a); }
   for (const g of table ?? []) for (const r of g.rows) cur.add(r[0]);
+  const used = new Set(cur);
+  for (const m of matches) { used.add(m.h); used.add(m.a); }
+  const saveTeams = LT ? Object.fromEntries(Object.entries(teams).filter(([t]) => used.has(t))) : teams;
   const changed = writeIfChanged(`${id}.json`, {
     v: VERSION, league: id, name, short, country, type, season, seasonName, updated: new Date().toISOString(),
-    current: [...cur].filter(t => teams[t]), teams, years: [...years].sort(), table, next, matches,
+    current: [...cur].filter(t => teams[t]), teams: saveTeams, years: [...years].sort(), table, next, matches,
   }, read(`${id}.json`)); // se relee: prev comparte los partidos que se acaban de completar
 
   // jugadores: solo temporada actual
