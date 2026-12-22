@@ -1,0 +1,70 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Fútbol 5 Ligas · Estadísticas en directo</title>
+<link rel="stylesheet" href="styles.css">
+</head>
+<body>
+<header class="topbar">
+  <div class="brand">
+    <span class="ball">⚽</span>
+    <div>
+      <h1>Fútbol · 5 Ligas</h1>
+      <p class="tag">Datos de ESPN · LaLiga, Premier, Serie A, Bundesliga, Ligue 1</p>
+    </div>
+  </div>
+  <div class="topbar-actions">
+    <div class="datebox">
+      <label for="dateInput" class="sr">Fecha</label>
+      <input type="date" id="dateInput">
+      <button class="btn ghost" id="todayBtn">Hoy</button>
+    </div>
+    <button class="btn" id="refreshBtn">Actualizar</button>
+  </div>
+</header>
+
+<nav class="tabs" id="tabs">
+  <button class="tab active" data-view="partidos">Partidos</button>
+  <button class="tab" data-view="clasificacion">Clasificación</button>
+  <button class="tab" data-view="estadisticas">Estadísticas</button>
+  <button class="tab" data-view="buscador">Buscador</button>
+</nav>
+
+<main>
+  <section class="view active" id="view-partidos">
+    <div class="league-filter" id="leagueFilter"></div>
+    <div id="matches"></div>
+  </section>
+
+  <section class="view" id="view-clasificacion">
+    <div class="league-filter" id="leagueFilterTable"></div>
+    <div id="tableWrap"></div>
+  </section>
+
+  <section class="view" id="view-estadisticas">
+    <div class="league-filter" id="leagueFilterStats"></div>
+    <div id="statsWrap"></div>
+  </section>
+
+  <section class="view" id="view-buscador">
+    <div class="search-row">
+      <input type="search" id="searchInput" placeholder="Busca un equipo (p. ej. Barcelona, Arsenal, Bayern)…">
+      <span class="hint" id="searchHint"></span>
+    </div>
+    <div id="searchResults"></div>
+  </section>
+</main>
+
+<footer class="foot">
+  <p>Datos en vivo de la API pública de ESPN. La web es un visor: los números son los que publica la fuente.</p>
+</footer>
+
+<div class="modal" id="modal" hidden>
+  <div class="modal-card" id="modalCard"></div>
+</div>
+
+<script src="app.js"></script>
+</body>
+</html>
