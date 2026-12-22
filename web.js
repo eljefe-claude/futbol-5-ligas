@@ -798,6 +798,7 @@ const RNOTE = {
   'esp.copa_del_rey': 'Aparecen todos los partidos de la Copa; las estadísticas de la web solo usan los que juega algún equipo de LaLiga (en los demás no hay todos los datos).',
   'esp.super_cup': 'No hay córners, faltas ni tiros por partes de la Supercopa. Al analizar, por defecto se usan también los partidos de LaLiga, Copa y competiciones europeas, que sí los tienen.',
   'ita.coppa_italia': 'Las estadísticas de la web no incluyen la ronda previa entre equipos de Serie C, porque no hay datos de esos partidos.',
+  'ita.super_cup': 'No hay córners, faltas ni tiros por partes de la Supercoppa. Al analizar, por defecto se usan también los partidos de Serie A, Coppa Italia y competiciones europeas, que sí los tienen.',
 };
 let CALG = null; // jornadas o rondas de la vista actual (para los botones anterior y siguiente)
 function vCal(L) {
@@ -937,7 +938,7 @@ let lastCo = null;
 // "Todos" en la fila de países: salen todas las competiciones. Directo guarda su propia elección (de inicio, Todos).
 const coAll = () => view() === 'directo' ? S.lrow === '*' : S.coAll;
 // Orden de "Todos": primero las competiciones que juegan el día más cercano; después, el resto por prestigio.
-const PRESTIGE = ['uefa.champions', 'esp.1', 'eng.1', 'ita.1', 'ger.1', 'fra.1', 'uefa.europa', 'esp.copa_del_rey', 'uefa.europa.conf', 'por.1', 'ned.1', 'esp.super_cup', 'eng.league_cup', 'ita.coppa_italia', 'eng.2'];
+const PRESTIGE = ['uefa.champions', 'esp.1', 'eng.1', 'ita.1', 'ger.1', 'fra.1', 'uefa.europa', 'esp.copa_del_rey', 'uefa.europa.conf', 'por.1', 'ned.1', 'esp.super_cup', 'eng.league_cup', 'ita.coppa_italia', 'ita.super_cup', 'eng.2'];
 const prestige = c => { const i = PRESTIGE.indexOf(c.id); return i < 0 ? 99 : i; };
 const byPrestige = l => [...l].sort((a, b) => prestige(a) - prestige(b));
 function compsOrdered() {

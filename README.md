@@ -9,9 +9,9 @@ y `sports.core.api.espn.com`). No hace falta clave ni registro.
 ## Competiciones
 
 Arriba se elige el país y, en el abanico que aparece debajo, la competición. Con **Todos** salen las
-15 competiciones juntas, en cualquier sección: primero las que juegan el día más cercano y después el
+16 competiciones juntas, en cualquier sección: primero las que juegan el día más cercano y después el
 resto por prestigio (Champions, LaLiga, Premier, Serie A, Bundesliga, Ligue 1, Europa League, Copa del
-Rey, Conference, Liga Portugal, Eredivisie, Supercopa, Carabao Cup, Coppa Italia y Championship).
+Rey, Conference, Liga Portugal, Eredivisie, Supercopa, Carabao Cup, Coppa Italia, Supercoppa y Championship).
 Al pulsar «Todos», Analizar pasa a la competición que juega antes.
 
 | País | Competiciones |
@@ -19,7 +19,7 @@ Al pulsar «Todos», Analizar pasa a la competición que juega antes.
 | España | LaLiga, Copa del Rey, Supercopa |
 | Inglaterra | Premier League, Championship, Carabao Cup |
 | Alemania | Bundesliga |
-| Italia | Serie A, Coppa Italia |
+| Italia | Serie A, Coppa Italia, Supercoppa Italiana |
 | Francia | Ligue 1 |
 | Portugal | Liga Portugal |
 | Países Bajos | Eredivisie |
@@ -44,9 +44,13 @@ Dos excepciones en España:
   partidos, pero no la jugada a jugada, así que no hay córners, faltas ni tiros por partes de sus
   partidos (3 al año). Al analizar, por defecto se usan también los partidos de las demás
   competiciones de cada equipo, que sí los tienen.
+- **Supercoppa Italiana:** igual que la Supercopa de España: resultado, córners, faltas, tiros,
+  tarjetas y alineaciones de todos sus partidos, pero sin la jugada a jugada desde la edición de
+  2024-25, así que no hay córners, faltas ni tiros por partes. Al analizar, por defecto se usan
+  también los partidos de Serie A, Coppa Italia y competiciones europeas de cada equipo.
 
 Se dejaron fuera por faltarles datos (comprobado en diciembre de 2026): las segundas divisiones salvo
-la Championship, la Süper Lig, la FA Cup, la DFB-Pokal, las supercopas de Inglaterra, Alemania, Italia
+la Championship, la Süper Lig, la FA Cup, la DFB-Pokal, las supercopas de Inglaterra, Alemania
 y Francia, la Coupe de France, la Taça de Portugal y las ligas de Bélgica, Escocia, Austria, Grecia,
 Dinamarca, Suecia y Noruega. ESPN no ofrece la 2ª división portuguesa, la Taça da Liga, la Supertaça ni las copas turcas.
 

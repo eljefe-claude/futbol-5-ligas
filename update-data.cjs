@@ -32,8 +32,8 @@ const path = require('path');
 // faltas, tiros, tiros a puerta y tarjetas de cada partido, estadísticas de los jugadores y córners,
 // faltas y tiros por partes (jugada a jugada) en la gran mayoría de partidos de la temporada actual.
 // Comprobado en diciembre de 2026. Se dejaron fuera por faltarles datos: las segundas divisiones salvo
-// la Championship, la Süper Lig, la FA Cup, la DFB-Pokal, las supercopas de Inglaterra, Alemania, Italia
-// y Francia, la Coupe de France, la Taça de Portugal y las ligas de Bélgica, Escocia, Austria, Grecia,
+// la Championship, la Süper Lig, la FA Cup, la DFB-Pokal, las supercopas de Inglaterra, Alemania y
+// Francia, la Coupe de France, la Taça de Portugal y las ligas de Bélgica, Escocia, Austria, Grecia,
 // Dinamarca, Suecia y Noruega.
 // Excepciones:
 // - Copa del Rey: solo los partidos con algún equipo de LaLiga (en ellos ESPN tiene los datos por partes
@@ -41,6 +41,8 @@ const path = require('path');
 // - Supercopa de España: ESPN tiene resultado, córners, faltas, tiros, tarjetas y jugadores de todos sus
 //   partidos, pero no la jugada a jugada, así que no hay córners, faltas ni tiros por partes. Se incluye
 //   porque se pidió expresamente; al comparar, la web usa también los partidos de las demás competiciones.
+// - Supercoppa Italiana: igual que la Supercopa de España (todos los datos del partido, sin jugada a jugada
+//   desde la edición de 2024-25). También se incluye porque se pidió expresamente.
 const COMPS = [
   ['esp.1', 'LaLiga EA Sports', 'LaLiga', 'es', 'league', 5],
   ['esp.copa_del_rey', 'Copa del Rey', 'Copa del Rey', 'es', 'cup', 5, 'esp.1'],
@@ -51,6 +53,7 @@ const COMPS = [
   ['ger.1', 'Bundesliga', 'Bundesliga', 'de', 'league', 5],
   ['ita.1', 'Serie A', 'Serie A', 'it', 'league', 5],
   ['ita.coppa_italia', 'Coppa Italia', 'Coppa Italia', 'it', 'cup', 5],
+  ['ita.super_cup', 'Supercoppa Italiana', 'Supercoppa', 'it', 'cup', 5],
   ['fra.1', 'Ligue 1', 'Ligue 1', 'fr', 'league', 5],
   ['por.1', 'Liga Portugal', 'Liga Portugal', 'pt', 'league', 5],
   ['ned.1', 'Eredivisie', 'Eredivisie', 'nl', 'league', 5],
