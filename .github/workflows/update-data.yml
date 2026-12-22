@@ -26,7 +26,7 @@ jobs:
 
       - name: Descargar datos de ESPN
         # incremental: solo baja los partidos que aún no están en data/
-        run: node update-data.cjs 5
+        run: node update-data.cjs
 
       - name: Guardar cambios
         run: |

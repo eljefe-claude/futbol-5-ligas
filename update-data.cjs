@@ -1,35 +1,71 @@
-// update-data.cjs — descarga de ESPN los datos que usa la sección "Comparar".
+// update-data.cjs — descarga de ESPN los datos que usa la web.
 //
-// Genera, por cada liga:
-//   data/<liga>.json          partidos jugados de la temporada actual y de las N anteriores
-//                              (marcador, córners, faltas, tiros, tiros a puerta, posesión,
-//                              y goles y tarjetas con su minuto)
-//   data/<liga>-players.json   estadísticas de cada jugador en cada partido de la temporada actual
-//                              (con minutos jugados y posición según la plantilla de ESPN)
-// En los partidos de la temporada actual añade además córners, faltas y tiros de la 1ª parte
-// (c1, f1, sot1, sh1), sacados de las jugadas de ESPN. Solo se guardan si la suma de las jugadas
-// coincide con el total oficial del partido.
-//   data/index.json            fecha de actualización y resumen
+// Por cada competición de COMPS genera:
+//   data/<id>.json          partidos jugados (temporada actual y anteriores): marcador, córners, faltas,
+//                           tiros, tiros a puerta, posesión, goles y tarjetas con su minuto, ronda;
+//                           clasificación oficial de ESPN y próximos partidos
+//   data/<id>-players.json  estadísticas de cada jugador en cada partido de la temporada actual
+//                           (con minutos jugados y posición según la plantilla de ESPN)
+// y además data/index.json: catálogo de competiciones y equipos (en qué competiciones juega cada uno).
 //
-// Es incremental: lo que ya está en data/ no se vuelve a descargar. La primera vez tarda
-// unos minutos (temporadas anteriores); después solo baja los partidos nuevos.
+// En los partidos de la temporada actual añade córners, faltas y tiros de la 1ª parte (c1, f1, sot1, sh1),
+// sacados de las jugadas de ESPN. Solo se guardan si la suma de las jugadas coincide con el total oficial.
 //
-// Uso: node update-data.cjs [temporadasAnteriores=5]
+// Calidad: solo se guardan datos completos. Se descartan las temporadas (en las copas, las rondas)
+// en las que ESPN no tiene córners, faltas y tiros de al menos la mitad de los partidos: por ejemplo,
+// las rondas previas entre equipos amateur o las temporadas antiguas de algunas ligas. Las competiciones
+// en las que ESPN no tiene estadísticas de la mayoría de partidos (Coupe de France, Taça de Portugal)
+// no se incluyen.
+//
+// Es incremental: los años ya cerrados no se vuelven a descargar.
+// Uso: node update-data.cjs [id ...]   (sin argumentos, todas las competiciones)
 'use strict';
 const fs = require('fs');
 const path = require('path');
 
-const LEAGUES = [
-  { id: 'eng.1', name: 'Premier League' },
-  { id: 'esp.1', name: 'LaLiga' },
-  { id: 'ita.1', name: 'Serie A' },
-  { id: 'ger.1', name: 'Bundesliga' },
-  { id: 'fra.1', name: 'Ligue 1' },
+// [id ESPN, nombre, nombre corto, país, tipo, temporadas anteriores que se guardan]
+// tipo: league = liga, cup = copa o supercopa, europe = competición europea
+const COMPS = [
+  ['esp.1', 'LaLiga EA Sports', 'LaLiga', 'es', 'league', 5],
+  ['esp.2', 'LaLiga Hypermotion', '2ª División', 'es', 'league', 5],
+  ['esp.copa_del_rey', 'Copa del Rey', 'Copa del Rey', 'es', 'cup', 5],
+  ['esp.super_cup', 'Supercopa de España', 'Supercopa', 'es', 'cup', 5],
+  ['eng.1', 'Premier League', 'Premier League', 'en', 'league', 5],
+  ['eng.2', 'EFL Championship', 'Championship', 'en', 'league', 5],
+  ['eng.fa', 'FA Cup', 'FA Cup', 'en', 'cup', 5],
+  ['eng.league_cup', 'Carabao Cup (Copa de la Liga)', 'Carabao Cup', 'en', 'cup', 5],
+  ['eng.charity', 'Community Shield', 'Community Shield', 'en', 'cup', 5],
+  ['ger.1', 'Bundesliga', 'Bundesliga', 'de', 'league', 5],
+  ['ger.2', '2. Bundesliga', '2. Bundesliga', 'de', 'league', 5],
+  ['ger.dfb_pokal', 'DFB-Pokal', 'DFB-Pokal', 'de', 'cup', 5],
+  ['ger.super_cup', 'Supercopa de Alemania', 'Supercopa', 'de', 'cup', 5],
+  ['ita.1', 'Serie A', 'Serie A', 'it', 'league', 5],
+  ['ita.2', 'Serie B', 'Serie B', 'it', 'league', 5],
+  ['ita.coppa_italia', 'Coppa Italia', 'Coppa Italia', 'it', 'cup', 5],
+  ['ita.super_cup', 'Supercoppa Italiana', 'Supercoppa', 'it', 'cup', 5],
+  ['fra.1', 'Ligue 1', 'Ligue 1', 'fr', 'league', 5],
+  ['fra.2', 'Ligue 2', 'Ligue 2', 'fr', 'league', 5],
+  ['fra.super_cup', 'Trophée des Champions', 'Trophée des Champions', 'fr', 'cup', 5],
+  ['por.1', 'Liga Portugal', 'Liga Portugal', 'pt', 'league', 5],
+  ['tur.1', 'Süper Lig', 'Süper Lig', 'tr', 'league', 5],
+  ['uefa.champions', 'UEFA Champions League', 'Champions League', 'eu', 'europe', 5],
+  ['uefa.europa', 'UEFA Europa League', 'Europa League', 'eu', 'europe', 5],
+  ['uefa.europa.conf', 'UEFA Conference League', 'Conference League', 'eu', 'europe', 5],
+  // ligas de otros equipos que juegan en Europa (temporada actual y la anterior)
+  ['ned.1', 'Eredivisie (Países Bajos)', 'Países Bajos', 'xx', 'league', 1],
+  ['bel.1', 'Pro League (Bélgica)', 'Bélgica', 'xx', 'league', 1],
+  ['sco.1', 'Premiership (Escocia)', 'Escocia', 'xx', 'league', 1],
+  ['aut.1', 'Bundesliga (Austria)', 'Austria', 'xx', 'league', 1],
+  ['gre.1', 'Super League (Grecia)', 'Grecia', 'xx', 'league', 1],
+  ['den.1', 'Superliga (Dinamarca)', 'Dinamarca', 'xx', 'league', 1],
+  ['swe.1', 'Allsvenskan (Suecia)', 'Suecia', 'xx', 'league', 1],
+  ['nor.1', 'Eliteserien (Noruega)', 'Noruega', 'xx', 'league', 1],
 ];
-const PAST = Number(process.argv[2] ?? 5);
 const OUT = path.join(__dirname, 'data');
 const BASE = 'https://site.api.espn.com/apis/site/v2/sports/soccer';
 const HEADERS = { 'User-Agent': 'Mozilla/5.0 (futbol-5-ligas)', 'Accept': 'application/json' };
+const NEXT_DAYS = 60, NEXT_MAX = 40; // próximos partidos que se guardan
+const VERSION = 2; // si cambia, se vuelven a procesar todos los partidos (conservando los datos por partes)
 
 let requests = 0;
 async function get(url) {
@@ -62,18 +98,15 @@ function writeIfChanged(f, d, prev) {
   if (prev && strip(prev) === strip(d)) return false;
   write(f, d); return true;
 }
-const ymd = (iso, shift = 0) => {
-  const d = new Date(iso.slice(0, 10) + 'T12:00:00Z');
-  d.setUTCDate(d.getUTCDate() + shift);
-  return d.toISOString().slice(0, 10).replace(/-/g, '');
-};
-const num = v => { const n = Number(v); return Number.isFinite(n) ? n : null; };
-const done = ev => { const t = ev.competitions?.[0]?.status?.type ?? ev.status?.type ?? {}; return !!t.completed; };
+const num = v => { const n = Number(v); return v !== '' && v != null && Number.isFinite(n) ? n : null; };
+const isDone = ev => !!(ev.competitions?.[0]?.status?.type ?? ev.status?.type ?? {}).completed;
 
-// "45'+2'" -> parte 1, "90'+5'" -> parte 2, "61'" -> parte 2
+// "45'+2'" -> parte 1, "90'+5'" -> parte 2, "61'" -> parte 2, "105'" -> prórroga (3)
 function half(clock) {
   const m = /^(\d+)/.exec(clock ?? '');
-  return m && Number(m[1]) <= 45 ? 1 : 2;
+  if (!m) return 2;
+  const v = Number(m[1]);
+  return v <= 45 ? 1 : v <= 90 ? 2 : 3;
 }
 const cleanMin = c => String(c ?? '').replace(/'/g, '').trim();
 
@@ -84,11 +117,17 @@ function teamInfo(t) {
     logo: t.logo ?? t.logos?.[0]?.href ?? '',
   };
 }
+// ronda: en las ligas solo se guarda si no es la fase regular (play-offs de ascenso, etc.)
+function roundOf(ev, type) {
+  const slug = ev.season?.slug ?? '';
+  if (type !== 'league') return slug || undefined;
+  return /promotion|relegation|playoff|play-off|semifinal|final/.test(slug) ? slug : undefined;
+}
 
 // Un partido del scoreboard -> registro compacto
-function parseEvent(ev, season, teams) {
+function parseEvent(ev, type, teams) {
   const c = ev.competitions?.[0];
-  if (!c || !done(ev)) return null;
+  if (!c || !isDone(ev)) return null;
   const H = c.competitors?.find(x => x.homeAway === 'home');
   const A = c.competitors?.find(x => x.homeAway === 'away');
   if (!H || !A) return null;
@@ -99,13 +138,18 @@ function parseEvent(ev, season, teams) {
     return { c: num(o.wonCorners), f: num(o.foulsCommitted), sot: num(o.shotsOnTarget), sh: num(o.totalShots), pos: num(o.possessionPct) };
   };
   const hg = num(H.score?.value ?? H.score), ag = num(A.score?.value ?? A.score);
+  if (hg == null || ag == null) return null;
   // eventos: [lado, tipo, parte, minuto]  tipo: G gol, P penalti, O en propia, Y amarilla, R roja
+  // parte: 1, 2 o 3 (prórroga)
   const ev2 = [];
   for (const d of c.details ?? []) {
     const side = String(d.team?.id) === String(H.team.id) ? 'h' : String(d.team?.id) === String(A.team.id) ? 'a' : null;
-    if (!side) continue;
+    if (!side || d.shootout) continue; // la tanda de penaltis no cuenta
     const clock = d.clock?.displayValue;
     if (d.scoringPlay) ev2.push([side, d.ownGoal ? 'O' : d.penaltyKick ? 'P' : 'G', half(clock), cleanMin(clock)]);
+    // tarjetas: solo las de jugadores (ESPN incluye también las de entrenadores y banquillo, sin jugador;
+    // la ficha oficial del partido y las casas de apuestas no las cuentan)
+    else if ((d.redCard || d.yellowCard) && !(d.athletesInvolved ?? []).length) continue;
     else if (d.redCard) ev2.push([side, 'R', half(clock), cleanMin(clock)]);
     else if (d.yellowCard) ev2.push([side, 'Y', half(clock), cleanMin(clock)]);
   }
@@ -115,9 +159,16 @@ function parseEvent(ev, season, teams) {
   if ((goals('h') !== hg || goals('a') !== ag) && ev2.some(e => e[1] === 'O')) {
     for (const e of ev2) if (e[1] === 'O') e[0] = e[0] === 'h' ? 'a' : 'h';
   }
-  return { id: String(ev.id), d: ev.date, s: season, h: String(H.team.id), a: String(A.team.id), hg, ag, hs: st(H), as: st(A), ev: ev2 };
+  const m = { id: String(ev.id), d: ev.date, s: ev.season?.year, h: String(H.team.id), a: String(A.team.id), hg, ag, hs: st(H), as: st(A), ev: ev2 };
+  const r = roundOf(ev, type);
+  if (r) m.r = r;
+  if ((c.status?.period ?? 2) > 2) m.et = 1; // hubo prórroga
+  const so = [H, A].map(x => num(x.shootoutScore));
+  if (so[0] != null && so[1] != null && so[0] + so[1] > 0) m.pen = so; // tanda de penaltis
+  return m;
 }
 
+const ROSTER_POS = { G: 'POR', D: 'DEF', M: 'MED', F: 'DEL' };
 const POS = p => {
   const a = String(p ?? '').toUpperCase();
   if (!a || a === 'SUB') return '';
@@ -126,8 +177,6 @@ const POS = p => {
   if (a.includes('M')) return 'MED';
   return 'DEL';
 };
-
-const ROSTER_POS = { G: 'POR', D: 'DEF', M: 'MED', F: 'DEL' };
 
 // minutos jugados a partir de los cambios y de la roja ("63'", "90'+2'")
 function minutes(p) {
@@ -159,27 +208,30 @@ function parsePlayers(sum, info) {
       out[side].push([id, p.starter ? 1 : 0, s.totalGoals || 0, s.goalAssists || 0, s.totalShots || 0, s.shotsOnTarget || 0, s.foulsCommitted || 0, s.yellowCards || 0, s.redCards || 0, minutes(p)]);
     }
   }
-  return out.h && out.a ? out : null;
+  return out.h?.length && out.a?.length ? out : null;
 }
 
 // Córners, faltas y tiros de la 1ª parte a partir de las jugadas (play-by-play) del partido.
+// En los partidos con prórroga guarda también los de los 90 minutos (c90, f90, sot90, sh90).
 // Devuelve false si no se pudo descargar (se reintenta otro día).
 async function halfStats(lg, m) {
   let items = [];
   for (let p = 1; p <= 5; p++) {
     const j = await get(`https://sports.core.api.espn.com/v2/sports/soccer/leagues/${lg}/events/${m.id}/competitions/${m.id}/plays?limit=1000&page=${p}`);
-    if (!j) return false;
+    if (!j) { if (p === 1) return true; break; } // sin jugadas para este partido
     items = items.concat(j.items ?? []);
     if (p >= (j.pageCount ?? 1)) break;
   }
   if (items.length < 400) return true; // sin jugadas detalladas para este partido
-  const z = () => ({ c: [0, 0], f: [0, 0], sot: [0, 0], sh: [0, 0] });
+  const z = () => ({ c: [0, 0, 0], f: [0, 0, 0], sot: [0, 0, 0], sh: [0, 0, 0] });
   const o = { h: z(), a: z() };
   for (const it of items) {
     const tid = /teams\/(\d+)/.exec(it.team?.$ref ?? '')?.[1];
     const s = tid === m.h ? 'h' : tid === m.a ? 'a' : null;
     if (!s) continue;
-    const t = it.type?.type ?? '', p = it.period?.number === 1 ? 0 : 1;
+    const per = it.period?.number;
+    if (!(per >= 1 && per <= 4)) continue; // 3 y 4 = prórroga; 5 = tanda de penaltis (no cuenta)
+    const t = it.type?.type ?? '', p = Math.min(per, 3) - 1;
     const goal = !!it.scoringPlay && !/own/i.test(t);
     if (t === 'corner-awarded') o[s].c[p]++;
     if (t === 'foul' || t === 'handball') o[s].f[p]++;
@@ -187,100 +239,174 @@ async function halfStats(lg, m) {
     if (goal || t.startsWith('shot-')) o[s].sh[p]++;
   }
   for (const s of ['h', 'a']) for (const k of ['c', 'f', 'sot', 'sh']) {
-    const box = m[s + 's'][k];
-    if (box != null && o[s][k][0] + o[s][k][1] === box) m[s + 's'][k + '1'] = o[s][k][0];
+    const box = m[s + 's'][k], [a, b, x] = o[s][k];
+    if (box == null || a + b + x !== box) continue; // las jugadas no cuadran con el total oficial
+    m[s + 's'][k + '1'] = a;
+    if (m.et) m[s + 's'][k + '90'] = a + b;
   }
   return true;
 }
 
-async function updateLeague(lg) {
+// Clasificación oficial: [{ name, rows: [[equipo, pos, PJ, V, E, D, GF, GC, Pts, zona, color, sanción]] }]
+async function standings(id, season) {
+  const j = await get(`https://site.web.api.espn.com/apis/v2/sports/soccer/${id}/standings?season=${season}`);
+  const groups = (j?.children ?? []).map(ch => ({
+    name: ch.name ?? '',
+    rows: (ch.standings?.entries ?? []).map(e => {
+      const s = Object.fromEntries((e.stats ?? []).map(x => [x.name, x.value]));
+      return [String(e.team?.id), s.rank ?? 0, s.gamesPlayed ?? 0, s.wins ?? 0, s.ties ?? 0, s.losses ?? 0, s.pointsFor ?? 0, s.pointsAgainst ?? 0, s.points ?? 0,
+        e.note?.description ?? '', e.note?.color ?? '', s.deductions ?? 0];
+    }).sort((a, b) => a[1] - b[1]),
+  })).filter(g => g.rows.length);
+  return groups.length ? groups : null;
+}
+
+const rosterCache = new Map();
+function roster(lg, teamId) {
+  if (!rosterCache.has(teamId)) rosterCache.set(teamId, get(`${BASE}/${lg}/teams/${teamId}/roster`));
+  return rosterCache.get(teamId);
+}
+
+async function updateComp([id, name, short, country, type, past]) {
   const t0 = Date.now(), r0 = requests;
-  const prev = read(`${lg.id}.json`) ?? {};
+  const prev = read(`${id}.json`) ?? {};
   const have = new Map((prev.matches ?? []).map(m => [m.id, m]));
   const teams = prev.teams ?? {};
-  const backfilled = new Set(prev.backfilled ?? []);
+  const fresh = prev.v !== VERSION; // formato anterior: se vuelve a procesar todo
+  const years = new Set(fresh ? [] : prev.years ?? []);
 
-  const tj = await get(`${BASE}/${lg.id}/teams`);
-  const cur = (tj?.sports?.[0]?.leagues?.[0]?.teams ?? []).map(x => x.team);
-  if (!cur.length) throw new Error('sin equipos');
-  for (const t of cur) teams[t.id] = teamInfo(t);
+  const head = await get(`${BASE}/${id}/scoreboard`);
+  const sea = head?.leagues?.[0]?.season;
+  if (!sea?.year) throw new Error('sin temporada');
+  const season = sea.year, seasonName = sea.displayName ?? String(season);
+  const first = season - past, nowY = new Date().getUTCFullYear();
+  const now = Date.now(), until = now + NEXT_DAYS * 864e5;
+  const cur = new Set(), next = [];
 
-  // temporada actual según ESPN
-  const probe = await get(`${BASE}/${lg.id}/teams/${cur[0].id}/schedule`);
-  const season = probe?.season?.year ?? new Date().getFullYear();
-  const seasons = [];
-  for (let y = season - PAST; y <= season; y++) seasons.push(y);
-
-  for (const y of seasons) {
-    if (y < season && backfilled.has(y)) continue;
-    const scheds = await pool(cur, 6, t => get(`${BASE}/${lg.id}/teams/${t.id}/schedule?season=${y}`));
-    const want = new Map(); // id -> fecha
-    for (const sc of scheds) for (const e of sc?.events ?? []) if (done(e) && !have.has(String(e.id))) want.set(String(e.id), e.date);
-    if (want.size) {
-      const byDate = async (dates) => {
-        await pool([...dates], 6, async d => {
-          const sb = await get(`${BASE}/${lg.id}/scoreboard?dates=${d}`);
-          for (const e of sb?.events ?? []) {
-            const id = String(e.id);
-            if (have.has(id)) continue;
-            const m = parseEvent(e, y, teams);
-            if (m) { have.set(id, m); want.delete(id); }
-          }
-        });
-      };
-      await byDate(new Set([...want.values()].map(d => ymd(d))));
-      // los que no aparecen en su fecha (zona horaria): se prueba el día de antes y el de después
-      if (want.size) await byDate(new Set([...want.values()].flatMap(d => [ymd(d, -1), ymd(d, 1)])));
-      if (want.size) console.error(`  ${lg.id} ${y}: ${want.size} partidos sin datos (otras competiciones o aplazados)`);
+  for (let y = first; y <= Math.max(season + 1, nowY); y++) {
+    if (years.has(y)) continue;
+    const sb = await get(`${BASE}/${id}/scoreboard?dates=${y}&limit=1000`);
+    if (!sb) continue;
+    for (const e of sb.events ?? []) {
+      const sy = e.season?.year;
+      if (sy == null || sy < first) continue;
+      const comp = e.competitions?.[0];
+      if (sy === season) for (const x of comp?.competitors ?? []) { cur.add(String(x.team.id)); if (!teams[x.team.id]) teams[x.team.id] = teamInfo(x.team); }
+      if (isDone(e)) {
+        const old = have.get(String(e.id));
+        if (old && !fresh) { const r = roundOf(e, type); if (r && !old.r) old.r = r; continue; }
+        const m = parseEvent(e, type, teams);
+        if (m && old) { // se conservan los datos sacados de las jugadas
+          if (old.hp) m.hp = old.hp;
+          for (const k of ['hs', 'as']) for (const [x, v] of Object.entries(old[k])) if (/(1|90)$/.test(x)) m[k][x] = v;
+        }
+        if (m) have.set(m.id, m);
+      } else if (comp?.status?.type?.state === 'pre') {
+        const t = Date.parse(e.date);
+        const H = comp.competitors?.find(x => x.homeAway === 'home'), A = comp.competitors?.find(x => x.homeAway === 'away');
+        if (H && A && t >= now - 3 * 3600e3 && t <= until) {
+          const n = { id: String(e.id), d: e.date, h: String(H.team.id), a: String(A.team.id) };
+          const r = roundOf(e, type); if (r) n.r = r;
+          next.push(n);
+        }
+      }
     }
-    if (y < season) backfilled.add(y);
+    if (y < nowY) years.add(y);
   }
+  // Calidad: grupos (temporada, o temporada y ronda en las copas) con estadísticas en menos de la mitad
+  // de los partidos se descartan. La temporada en curso de una liga nunca se descarta.
+  const full = m => ['c', 'f', 'sot', 'sh'].every(k => m.hs[k] != null && m.as[k] != null);
+  const gkey = m => type === 'cup' ? m.s + '|' + (m.r ?? '') : String(m.s);
+  const grp = {};
+  const all = [...have.values()].filter(m => m.s >= first);
+  for (const m of all) { const g = grp[gkey(m)] ??= [0, 0]; g[0]++; if (full(m)) g[1]++; }
+  const keep = m => (type !== 'cup' && m.s === season) || grp[gkey(m)][1] * 2 >= grp[gkey(m)][0];
+  const matches = all.filter(keep).sort((a, b) => a.d.localeCompare(b.d));
+  const dropped = Object.entries(grp).filter(([k, g]) => g[1] * 2 < g[0] && !(type !== 'cup' && k === String(season)));
+  if (dropped.length) console.error(`  ${id}: descartados por falta de estadísticas: ${dropped.map(([k, g]) => `${k} (${g[1]}/${g[0]})`).join(', ')}`);
+  const kept = new Set(matches.map(m => m.id));
+  // hp: 1 = jugadas ya revisadas; 2 = revisadas también para la prórroga
+  const noHalf = matches.filter(m => m.s === season && (!m.hp || (m.et && m.hp < 2)));
+  await pool(noHalf, 8, async m => { if (await halfStats(id, m)) m.hp = m.et ? 2 : 1; });
 
-  const matches = [...have.values()].sort((a, b) => a.d.localeCompare(b.d));
-  const noHalf = matches.filter(m => m.s === season && !m.hp);
-  await pool(noHalf, 6, async m => { if (await halfStats(lg.id, m)) m.hp = 1; });
-  const changed = writeIfChanged(`${lg.id}.json`, {
-    league: lg.id, name: lg.name, season, updated: new Date().toISOString(),
-    current: cur.map(t => String(t.id)), teams, backfilled: [...backfilled].sort(), matches,
-  }, read(`${lg.id}.json`));
+  const table = type === 'cup' ? null : await standings(id, season);
+  next.sort((a, b) => a.d.localeCompare(b.d)).splice(NEXT_MAX);
+  // equipos de esta temporada: los de partidos guardados, próximos partidos y clasificación
+  // (en las copas no entran los equipos de rondas descartadas)
+  if (type === 'cup') cur.clear();
+  for (const m of matches) if (m.s === season) { cur.add(m.h); cur.add(m.a); }
+  for (const n of next) { cur.add(n.h); cur.add(n.a); }
+  for (const g of table ?? []) for (const r of g.rows) cur.add(r[0]);
+  const changed = writeIfChanged(`${id}.json`, {
+    v: VERSION, league: id, name, short, country, type, season, seasonName, updated: new Date().toISOString(),
+    current: [...cur].filter(t => teams[t]), teams, years: [...years].sort(), table, next, matches,
+  }, read(`${id}.json`)); // se relee: prev comparte los partidos que se acaban de completar
 
   // jugadores: solo temporada actual
-  let pf = read(`${lg.id}-players.json`) ?? {};
+  let pf = read(`${id}-players.json`) ?? {};
   if (pf.v !== 3) pf = {}; // formato anterior: se vuelve a descargar
   const info = pf.info ?? {};
   const lines = pf.matches ?? {};
-  const todo = matches.filter(m => m.s === season && !lines[m.id]);
-  await pool(todo, 6, async m => {
-    const sum = await get(`${BASE}/${lg.id}/summary?event=${m.id}`);
+  // null = ESPN no tiene alineaciones de ese partido (pasa en las primeras rondas de copa): no se vuelve a pedir
+  const todo = matches.filter(m => m.s === season && !(m.id in lines));
+  const old = Date.now() - 3 * 864e5;
+  await pool(todo, 8, async m => {
+    const sum = await get(`${BASE}/${id}/summary?event=${m.id}`);
+    if (!sum) return; // fallo de red: se reintenta otro día
     const p = parsePlayers(sum, info);
-    if (p) lines[m.id] = p;
+    if (p) lines[m.id] = p; else if (Date.parse(m.d) < old) lines[m.id] = null;
   });
-  for (const id of Object.keys(lines)) if (!have.has(id) || have.get(id).s !== season) delete lines[id];
-  // posición y equipo actual según la plantilla oficial
-  const rosters = await pool(cur, 6, t => get(`${BASE}/${lg.id}/teams/${t.id}/roster`));
-  rosters.forEach((r, i) => {
+  for (const k of Object.keys(lines)) if (!kept.has(k) || have.get(k).s !== season) delete lines[k];
+  // posición y equipo actual según la plantilla oficial (equipos con partidos nuevos o jugadores sin posición)
+  const need = new Set(todo.filter(m => lines[m.id]).flatMap(m => [m.h, m.a]));
+  for (const i of Object.values(info)) if (!i[1] && i[3]) need.add(i[3]);
+  const tids = [...need].filter(t => cur.has(t));
+  const rs = await pool(tids, 8, t => roster(id, t));
+  rs.forEach((r, i) => {
     for (const a of r?.athletes ?? []) {
-      const id = String(a.id), pos = ROSTER_POS[a.position?.abbreviation];
-      if (!info[id]) continue;
-      if (pos) info[id][1] = pos;
-      if (a.jersey) info[id][2] = a.jersey;
-      info[id][3] = String(cur[i].id);
+      const pid = String(a.id), pos = ROSTER_POS[a.position?.abbreviation];
+      if (!info[pid]) continue;
+      if (pos) info[pid][1] = pos;
+      if (a.jersey) info[pid][2] = a.jersey;
+      info[pid][3] = tids[i];
     }
   });
-  writeIfChanged(`${lg.id}-players.json`, { v: 3, league: lg.id, season, info, matches: lines }, read(`${lg.id}-players.json`));
+  writeIfChanged(`${id}-players.json`, { v: 3, league: id, season, info, matches: lines }, read(`${id}-players.json`));
 
-  console.error(`${lg.name}: ${matches.length} partidos (${matches.filter(m => m.s === season).length} esta temporada), ` +
-    `${todo.length} resúmenes nuevos, ${noHalf.length} con jugadas nuevas, ${requests - r0} peticiones, ${Math.round((Date.now() - t0) / 1000)} s${changed ? '' : ' (sin cambios)'}`);
-  return { id: lg.id, name: lg.name, season, matches: matches.length };
+  console.error(`${name}: ${matches.length} partidos (${matches.filter(m => m.s === season).length} esta temporada), ${next.length} próximos, ` +
+    `${todo.length} resúmenes y ${noHalf.length} jugadas nuevas, ${requests - r0} peticiones, ${Math.round((Date.now() - t0) / 1000)} s${changed ? '' : ' (sin cambios)'}`);
+}
+
+// Catálogo de competiciones y equipos.
+// teams: id del equipo -> [nombre, [competiciones de esta temporada], [otras competiciones con partidos guardados]]
+// (las competiciones van como posición en la lista comps)
+function buildIndex() {
+  const comps = [], teams = {};
+  for (const [id, name, short, country, type] of COMPS) {
+    const d = read(`${id}.json`);
+    if (!d) continue;
+    const i = comps.length;
+    comps.push({ id, name, short, country, type, season: d.season, seasonName: d.seasonName, matches: d.matches.length, teams: d.current.length });
+    const seen = new Set(d.current);
+    for (const m of d.matches) { seen.add(m.h); seen.add(m.a); }
+    for (const t of seen) {
+      if (!d.teams[t]) continue;
+      const o = teams[t] ??= [d.teams[t].n, [], []];
+      o[d.current.includes(t) ? 1 : 2].push(i);
+    }
+  }
+  return { updated: new Date().toISOString(), comps, teams };
 }
 
 (async () => {
   fs.mkdirSync(OUT, { recursive: true });
-  const leagues = [];
-  for (const lg of LEAGUES) {
-    try { leagues.push(await updateLeague(lg)); }
-    catch (e) { console.error('ERROR', lg.id, e.message); process.exitCode = 1; }
+  const args = process.argv.slice(2);
+  const only = args.filter(a => !/^\d+$/.test(a) && !a.startsWith('--'));
+  if (!args.includes('--index')) for (const c of COMPS) {
+    if (only.length && !only.includes(c[0])) continue;
+    try { await updateComp(c); }
+    catch (e) { console.error('ERROR', c[0], e.message); process.exitCode = 1; }
   }
-  write('index.json', { updated: new Date().toISOString(), leagues });
+  write('index.json', buildIndex());
   console.error(`Total: ${requests} peticiones`);
 })();
