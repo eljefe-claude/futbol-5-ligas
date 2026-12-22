@@ -6,6 +6,7 @@
 //                           clasificación oficial de ESPN, próximos partidos y calendario completo de la
 //                           temporada actual (cal) con jornadas o fases
 //   data/<id>-players.json  estadísticas de cada jugador en cada partido de la temporada actual
+//                           y plantilla oficial de cada equipo (sq)
 //                           (con minutos jugados y posición según la plantilla de ESPN)
 // y además data/index.json: catálogo de competiciones y equipos (en qué competiciones juega cada uno).
 //
@@ -538,21 +539,31 @@ async function updateComp([id, name, short, country, type, past, lg]) {
     if (p) lines[m.id] = p; else if (Date.parse(m.d) < old) lines[m.id] = null;
   });
   for (const k of Object.keys(lines)) if (!kept.has(k) || have.get(k).s !== season) delete lines[k];
-  // posición y equipo actual según la plantilla oficial (equipos con partidos nuevos o jugadores sin posición)
+  // Plantilla oficial de cada equipo (todos los jugadores, hayan jugado o no) y, con ella, la posición
+  // y el equipo actual de cada jugador. Se pide de nuevo cada semana, o antes si el equipo ha jugado
+  // un partido nuevo o tiene jugadores sin posición.
+  // sq[equipo] = { u: día, l: [[id, nombre, dorsal, posición, nacimiento]] }
+  const sq = pf.sq ?? {};
+  const day = new Date().toISOString().slice(0, 10), weekAgo = new Date(Date.now() - 7 * 864e5).toISOString().slice(0, 10);
   const need = new Set(todo.filter(m => lines[m.id]).flatMap(m => [m.h, m.a]));
   for (const i of Object.values(info)) if (!i[1] && i[3]) need.add(i[3]);
+  for (const t of cur) if (!sq[t] || sq[t].u < weekAgo) need.add(t);
   const tids = [...need].filter(t => cur.has(t));
   const rs = await pool(tids, 8, t => roster(id, t));
   rs.forEach((r, i) => {
-    for (const a of r?.athletes ?? []) {
+    const list = r?.athletes ?? [];
+    for (const a of list) {
       const pid = String(a.id), pos = ROSTER_POS[a.position?.abbreviation];
       if (!info[pid]) continue;
       if (pos) info[pid][1] = pos;
       if (a.jersey) info[pid][2] = a.jersey;
       info[pid][3] = tids[i];
     }
+    if (list.length) sq[tids[i]] = { u: day, l: list.filter(a => a.id && a.displayName).map(a =>
+      [String(a.id), a.displayName, a.jersey ?? '', ROSTER_POS[a.position?.abbreviation] ?? '', (a.dateOfBirth ?? '').slice(0, 10)]) };
   });
-  writeIfChanged(`${id}-players.json`, { v: 3, league: id, season, info, matches: lines }, read(`${id}-players.json`));
+  for (const t of Object.keys(sq)) if (!cur.has(t)) delete sq[t];
+  writeIfChanged(`${id}-players.json`, { v: 3, league: id, season, info, sq, matches: lines }, read(`${id}-players.json`));
 
   const curM = matches.filter(m => m.s === season), hp = curM.filter(m => m.hs.c1 != null && m.as.c1 != null).length;
   console.error(`${name}: ${matches.length} partidos (${curM.length} esta temporada, ${curM.length ? Math.round(100 * hp / curM.length) : 0}% con córners por partes), ${next.length} próximos, ` +

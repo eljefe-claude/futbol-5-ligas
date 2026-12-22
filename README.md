@@ -60,18 +60,27 @@ indica el resultado tras la prórroga y los penaltis.
 
 ## Qué incluye
 
-La página principal (`index.html`, diseño "Golmetría") tiene cuatro secciones:
+La página principal (`index.html`, diseño "Golmetría") tiene estas secciones:
 
-- **Comparar** (`#comparar`): dos equipos en sus últimos 5 o 10 partidos, en toda la temporada o en
+- **Comparar** (`#comparar`): al abrir una competición salen los dos equipos de su **próximo partido**.
+  Se comparan en sus últimos 5 o 10 partidos, en toda la temporada o en
   sus enfrentamientos directos; casa y fuera o "A en casa · B fuera"; **solo esta competición o todas
   las competiciones** (en las copas, por defecto todas). Medias de goles, córners, tiros a puerta,
   amarillas y faltas; resultados (V/E/D, marca primero, ambos marcan, portería a cero, gana al
-  descanso); 13 estadísticas con partido completo, 1ª parte y 2ª parte, cada una con una pestaña
-  arriba a la derecha para verla como **Porcentajes** (tabla "Más de X") o como **Gráfica** partido a
-  partido (con el escudo del rival bajo cada barra). Al pulsar un porcentaje se abre su gráfica; en la
-  gráfica se elige la línea (+0,5, +1,5…) y se ve su porcentaje. Jugadores clave. Arriba, los próximos
-  partidos de la competición: al pulsar uno se comparan sus dos equipos.
-- La web se abre en **modo oscuro**; el botón del sol/luna, junto a "En directo", cambia a modo claro y
+  descanso); 13 estadísticas en recuadros (tres por fila en ordenador y tableta) con partido completo,
+  1ª parte y 2ª parte, cada una con una pestaña arriba a la derecha para verla como **Porcentajes**
+  (tabla "Más de X") o como **Gráfica** partido a partido (con el escudo del rival bajo cada barra), y
+  con su propio selector de **últimos 5, últimos 10 o temporada**, que cambia solo ese recuadro (el
+  selector de arriba vuelve a poner todos igual). Al pulsar un porcentaje se abre su gráfica; en la
+  gráfica se elige la línea (+0,5, +1,5…) y se ve su porcentaje. Debajo, **todos los jugadores** de los
+  dos equipos (ver «Jugadores»). Arriba, los próximos partidos de la competición: al pulsar uno
+  se comparan sus dos equipos.
+- **Directo** (`#directo`, botón rojo de arriba): los partidos de cada día de todas las competiciones
+  (o solo de la elegida), con marcador y minuto. Al pulsar un partido se ven sus estadísticas (goles,
+  posesión, tiros, tiros a puerta, córners, faltas, tarjetas, fueras de juego y paradas) del partido
+  entero, de la 1ª o de la 2ª parte, y sus goles y tarjetas. Se consulta ESPN al momento desde el
+  navegador y, mientras hay partidos en juego, se actualiza sola cada 30 segundos.
+- La web se abre en **modo oscuro**; el botón del sol/luna, junto a "Directo", cambia a modo claro y
   el navegador lo recuerda.
 - **Clasificación** (`#clasificacion`): la oficial de ESPN, con las zonas (Champions, descenso…) y las
   sanciones de puntos; en las competiciones europeas, la fase liga y las eliminatorias. Las copas no
@@ -83,12 +92,21 @@ La página principal (`index.html`, diseño "Golmetría") tiene cuatro secciones
   que da ESPN si son concretas. En las eliminatorias a doble partido se indica la ida y el global. En las
   copas se pueden ver también los resultados de las ediciones anteriores.
 - **Equipos** (`#equipo`): medias y puesto en la competición, estadística frente a la media de la
-  competición, lista de partidos, plantilla y "también juega en" para saltar a sus otras competiciones.
+  competición, lista de partidos, todos los jugadores con su ficha, la tabla de la plantilla (plegada) y
+  "también juega en" para saltar a sus otras competiciones.
 - **Jugadores** (`#jugadores`): ranking por goles, asistencias, tiros, tiros a puerta, faltas,
-  amarillas o minutos, con ficha de cada jugador (últimos 10 partidos y tablas "Más de X").
+  amarillas o minutos; al pulsar un nombre se abre la ficha del jugador.
 
-`directo.html` es la versión anterior, con los **partidos en directo** de cada día (marcadores,
-alineaciones, jugadas por parte, clasificación y buscador), que consulta ESPN al momento.
+`directo.html` solo redirige a la sección Directo (era la página de directo anterior, independiente).
+
+### Jugadores
+
+La plantilla de cada equipo es la oficial de ESPN (dorsal, posición y fecha de nacimiento), agrupada en
+porteros, defensas, centrocampistas y delanteros. Cada jugador se dibuja como su camiseta vista por
+detrás, con los colores del equipo, su apellido y su dorsal. Al pulsar un jugador se abre debajo su
+ficha: partidos, minutos, goles, asistencias, tiros a puerta y tarjetas de la temporada, y cada
+estadística en **Porcentajes** («Más de X») o en **Gráfica** partido a partido, de los últimos 5 o 10
+partidos o de toda la temporada.
 
 ### Jornadas del calendario
 
@@ -115,14 +133,14 @@ lo dice y cuenta solo los partidos que lo tienen.
 ## Estructura
 
 ```
-index.html       página principal (selector de país y competición, Comparar, Clasificación, Equipos, Jugadores)
+index.html       página principal (selector de país y competición, Comparar, Clasificación, Calendario,
+                 Equipos, Jugadores y Directo)
 web.css, web.js  estilos y lógica de la página principal (lee data/)
-directo.html     partidos en directo (versión anterior)
-styles.css, app.js  estilos y lógica de directo.html (consulta ESPN al momento)
+directo.html     redirige a la sección Directo
 update-data.cjs  descarga diaria de ESPN → data/
 data/            index.json (catálogo de competiciones y equipos), <competición>.json (partidos,
-                 clasificación, próximos partidos y calendario de la temporada) y
-                 <competición>-players.json (jugadores)
+                 clasificación, próximos partidos y calendario de la temporada),
+                 <competición>-players.json (jugadores y plantillas)
 ```
 
 ## Datos diarios
