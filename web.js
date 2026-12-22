@@ -1,4 +1,4 @@
-/* web.js — Golmetría con datos reales de ESPN.
+/* web.js — Golmetría.
    Arriba se elige país y, en el abanico, la competición. Secciones: Comparar, Clasificación (no en las copas),
    Calendario, Equipos, Jugadores y Directo (rutas #comparar, #clasificacion, #calendario, #equipo, #jugadores, #directo).
    Directo consulta ESPN al momento desde el navegador; el resto usa los datos guardados.
@@ -370,7 +370,7 @@ function statCard(L, m, sides, ctx, h, multi, win) {
     `<button type="button" data-cv="${pk}" data-v="${v}" aria-pressed="${mode === v}">${ic}<span>${t}</span></button>`).join('')}</div>`;
   const cnt2 = (i, x) => { const n = vals[i].length, k = vals[i].filter(o => o.v > x).length; return { n, k, pc: pct(k, n) }; };
   const missN = sides.reduce((a, s, i) => a + s.l.length - vals[i].length, 0);
-  const miss = missN ? `<p class="mut miss">ESPN no tiene este dato${p === 'ft' ? '' : ' por partes'} en ${plural(missN, 'partido')}: se cuentan solo los que lo tienen.</p>` : '';
+  const miss = missN ? `<p class="mut miss">No hay este dato${p === 'ft' ? '' : ' por partes'} en ${plural(missN, 'partido')}: se cuentan solo los que lo tienen.</p>` : '';
   let body;
   if (mode === 'pct') {
     const rows = th.map(x => `<tr><th scope="row">Más de ${f1(x)}</th>${sides.map((s, i) => {
@@ -406,7 +406,7 @@ function statCard(L, m, sides, ctx, h, multi, win) {
   const wseg = win ? seg(pk, [[5, 'Últ. 5'], [10, 'Últ. 10'], [0, win.h ? 'Todos' : 'Temp.']], win.n, `Partidos de ${m.n}`, 'cn') : '';
   return `<article class="card stat" id="st-${pk}"><div class="hd"><h3>${esc(m.n)}</h3>${tabs}</div>
   ${hasHalf || wseg ? `<div class="pseg">${hasHalf ? seg(pk, [['ft', 'Partido'], ['1', '1ª parte'], ['2', '2ª parte']], p, 'Periodo de ' + m.n, 'per') : ''}${wseg}</div>` : ''}
-  ${hasHalf ? '' : '<p class="mut nohalf">ESPN no da este dato por partes en estos partidos.</p>'}${top}${body}</article>`;
+  ${hasHalf ? '' : '<p class="mut nohalf">Este dato no está por partes en estos partidos.</p>'}${top}${body}</article>`;
 }
 
 /* ---------- Gráfico de barras por partido ---------- */
@@ -617,7 +617,7 @@ function vTable(L) {
   app.innerHTML = `<section class="green"><div class="wrap">${eyebrow(L)}<h1>Clasificación</h1><p>${plural(j, 'jornada')} jugadas</p></div></section>
   <section class="wrap sec"><div class="card">${body}
   ${zones.size ? `<div class="zl">${[...zones].map(([n, c]) => `<span><i style="background:${c}"></i>${esc(n)}</span>`).join('')}</div>` : ''}
-  <p class="mut" style="margin:10px 0 0;font-size:14px">${gs[0]?.calc ? 'Calculada con los resultados de ESPN.' : `Clasificación oficial de ESPN${ded ? ' (* con sanción de puntos)' : ''}.`} Pulsa un equipo para ver su ficha.</p></div>
+  <p class="mut" style="margin:10px 0 0;font-size:14px">${gs[0]?.calc ? 'Calculada con los resultados de esta temporada.' : `Clasificación oficial${ded ? ' (* con sanción de puntos)' : ''}.`} Pulsa un equipo para ver su ficha.</p></div>
   ${ko.map(roundCard(L, true)).join('')}${nextCard(L)}</section>`;
 }
 
@@ -704,19 +704,19 @@ function calBody(L, g) {
   const sub = !g.fx.length ? g.when : `${g.when} · ${g.played === n ? `${plural(n, 'partido')} jugados` : g.played ? `${g.played} de ${n} partidos jugados` : plural(n, 'partido')}`;
   let h = `<div class="hd"><div><h2>${esc(g.label)}</h2><p class="mut">${esc(sub)}</p></div></div>`;
   if (!g.fx.length) {
-    const when = g.s?.f ? (g.s.f === g.s.t ? ` ESPN la sitúa el ${dlg2(ymdD(g.s.f))}.` : ` ESPN la sitúa entre el ${dsh(ymdD(g.s.f))} y el ${dsh(ymdD(g.s.t))}.`) : '';
-    return h + `<p class="empty">Equipos por decidir: ESPN aún no ha publicado los partidos de esta ronda.${when} El calendario se actualiza solo cada día.</p>`;
+    const when = g.s?.f ? (g.s.f === g.s.t ? ` Está prevista el ${dlg2(ymdD(g.s.f))}.` : ` Está prevista entre el ${dsh(ymdD(g.s.f))} y el ${dsh(ymdD(g.s.t))}.`) : '';
+    return h + `<p class="empty">Equipos por decidir: aún no se han publicado los partidos de esta ronda.${when} El calendario se actualiza solo cada día.</p>`;
   }
   const days = new Map(), tbc = [];
   for (const f of g.fx) { if (f.tv === 0) { tbc.push(f); continue; } const k = f.dt.toDateString(); if (!days.has(k)) days.set(k, []); days.get(k).push(f); }
   for (const l of days.values()) h += `<h3 class="fxd">${esc(cap(dlg2(l[0].dt)))}</h3><ol class="fxl">${l.map(f => fxRow(L, g, f)).join('')}</ol>`;
-  if (tbc.length) h += `<h3 class="fxd">Día y hora por confirmar</h3><p class="mut tbcn">ESPN aún no ha fijado el día ni la hora${tbc.length > 1 ? ' de estos partidos' : ''}; los sitúa en torno al ${esc(dlg2(tbc[0].dt))}.</p><ol class="fxl">${tbc.map(f => fxRow(L, g, f, true)).join('')}</ol>`;
+  if (tbc.length) h += `<h3 class="fxd">Día y hora por confirmar</h3><p class="mut tbcn">Aún no se han fijado el día ni la hora${tbc.length > 1 ? ' de estos partidos' : ''}; están previstos en torno al ${esc(dlg2(tbc[0].dt))}.</p><ol class="fxl">${tbc.map(f => fxRow(L, g, f, true)).join('')}</ol>`;
   return h;
 }
 const RNOTE = {
-  'esp.copa_del_rey': 'Aparecen todos los partidos de la Copa; las estadísticas de la web solo usan los que juega algún equipo de LaLiga (en los demás, ESPN no tiene todos los datos).',
-  'esp.super_cup': 'ESPN no da córners, faltas ni tiros por partes de la Supercopa. Al comparar, por defecto se usan también los partidos de LaLiga, Copa y competiciones europeas, que sí los tienen.',
-  'ita.coppa_italia': 'Las estadísticas de la web no incluyen la ronda previa entre equipos de Serie C, porque ESPN no tiene sus datos.',
+  'esp.copa_del_rey': 'Aparecen todos los partidos de la Copa; las estadísticas de la web solo usan los que juega algún equipo de LaLiga (en los demás no hay todos los datos).',
+  'esp.super_cup': 'No hay córners, faltas ni tiros por partes de la Supercopa. Al comparar, por defecto se usan también los partidos de LaLiga, Copa y competiciones europeas, que sí los tienen.',
+  'ita.coppa_italia': 'Las estadísticas de la web no incluyen la ronda previa entre equipos de Serie C, porque no hay datos de esos partidos.',
 };
 let CALG = null; // jornadas o rondas de la vista actual (para los botones anterior y siguiente)
 function vCal(L) {
@@ -733,7 +733,7 @@ function vCal(L) {
     return;
   }
   const gs = calGroups(L);
-  if (!gs.length) { app.innerHTML = head(`Temporada ${stxt(L, L.season)}`) + '<section class="wrap sec"><p class="empty">ESPN aún no ha publicado el calendario de esta temporada.</p></section>'; return; }
+  if (!gs.length) { app.innerHTML = head(`Temporada ${stxt(L, L.season)}`) + '<section class="wrap sec"><p class="empty">Aún no se ha publicado el calendario de esta temporada.</p></section>'; return; }
   const nx = gs.find(g => g.open) ?? gs.at(-1);
   const g = gs.find(x => x.key === S.cj[L.id]) ?? nx, i = gs.indexOf(g);
   CALG = { id: L.id, keys: gs.map(x => x.key), next: nx.key };
@@ -751,9 +751,9 @@ function vCal(L) {
    </div>
    <div class="jfan" role="group" aria-label="Elige ${gs.every(isJ) ? 'jornada' : 'jornada o ronda'}">${gs.map(x => `<button type="button" data-cj="${esc(x.key)}" aria-pressed="${x === g}" class="${x.done ? 'done' : ''}${x === nx ? ' nxt' : ''}" title="${esc(`${x.label} · ${x.when}`)}" aria-label="${esc(`${x.label}, ${x.when}${x === nx ? ', la próxima' : ''}`)}">${esc(x.short)}</button>`).join('')}</div>`;
   const notes = [];
-  if (gs.some(x => x.kind === 'j')) notes.push('ESPN no publica el número de jornada: Golmetría lo calcula con las fechas de los partidos (cada equipo juega una vez por jornada). Los partidos aplazados o adelantados aparecen en su jornada con su fecha real.');
-  if (gs.some(x => x.kind === 'w')) notes.push('Con las fechas de ESPN no se pueden calcular las jornadas con seguridad, así que los partidos se agrupan por semanas.');
-  if (gs.some(x => x.kind === 'k')) notes.push('Las rondas se rellenan solas a medida que se clasifican los equipos y ESPN publica los cruces.');
+  if (gs.some(x => x.kind === 'j')) notes.push('El número de cada jornada se calcula con las fechas de los partidos (cada equipo juega una vez por jornada). Los partidos aplazados o adelantados aparecen en su jornada con su fecha real.');
+  if (gs.some(x => x.kind === 'w')) notes.push('Con las fechas de los partidos no se pueden calcular las jornadas con seguridad, así que los partidos se agrupan por semanas.');
+  if (gs.some(x => x.kind === 'k')) notes.push('Las rondas se rellenan solas a medida que se clasifican los equipos y se publican los cruces.');
   if (RNOTE[L.id]) notes.push(RNOTE[L.id]);
   app.innerHTML = head(sub, bar) + `<section class="wrap sec"><article class="card">${calBody(L, g)}</article><p class="mut fnote">${notes.map(esc).join(' ')}</p></section>`;
   const fan = app.querySelector('.jfan'), b = fan?.querySelector('[aria-pressed=true]');
@@ -826,7 +826,7 @@ function vPlayers(L) {
   </tbody></table></div>
   ${rows.length > S.plim ? `<button type="button" class="more" data-more>Mostrar 30 más (${rows.length - S.plim} restantes)</button>` : ''}
   <p class="mut" style="margin:10px 0 0;font-size:14px">Partidos de ${esc(L.short)} de esta temporada. Pulsa una columna para ordenar y un nombre para ver la ficha del jugador.</p>`
-    : `<p class="empty">ESPN no tiene todavía estadísticas de jugadores de ${esc(L.short)} esta temporada.</p>`}</div></section>`;
+    : `<p class="empty">Todavía no hay estadísticas de jugadores de ${esc(L.short)} esta temporada.</p>`}</div></section>`;
   $('#selPT').value = S.pt;
 }
 
@@ -969,8 +969,8 @@ function lPanel(m) {
   }).join('');
   const noHalf = per !== 'ft' && LSTATS.some(([k]) => ['c', 'f', 'sot', 'sh'].includes(k) && val(k, 'h', per) == null);
   return `<div class="lph"><span class="tn">${badge(m.h.T, 22)}<b>${esc(m.h.T.s)}</b></span>${seg('lp', [['ft', 'Partido'], ['1', '1ª parte'], ['2', '2ª parte']], per, 'Periodo', 'lp')}<span class="tn r"><b>${esc(m.a.T.s)}</b>${badge(m.a.T, 22)}</span></div>
-    ${has || rows ? `<div class="lstats">${rows}</div>` : '<p class="empty">ESPN todavía no tiene estadísticas de este partido.</p>'}
-    ${noHalf ? '<p class="mut lfoot">Córners, faltas y tiros por partes solo aparecen cuando las jugadas de ESPN cuadran con el total del partido.</p>' : ''}
+    ${has || rows ? `<div class="lstats">${rows}</div>` : '<p class="empty">Todavía no hay estadísticas de este partido.</p>'}
+    ${noHalf ? '<p class="mut lfoot">Córners, faltas y tiros por partes solo aparecen cuando las jugadas registradas cuadran con el total del partido.</p>' : ''}
     ${evs ? `<h3 class="lh3">Goles y tarjetas</h3><ol class="levs">${evs}</ol>` : ''}
     <p class="lact">${cmp ? toCmp : ''}${m.venue ? `<span class="mut">${esc(m.venue)}</span>` : ''}</p>`;
 }
