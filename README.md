@@ -12,7 +12,7 @@ Arriba se elige el país y, en el abanico que aparece debajo, la competición. C
 15 competiciones juntas, en cualquier sección: primero las que juegan el día más cercano y después el
 resto por prestigio (Champions, LaLiga, Premier, Serie A, Bundesliga, Ligue 1, Europa League, Copa del
 Rey, Conference, Liga Portugal, Eredivisie, Supercopa, Carabao Cup, Coppa Italia y Championship).
-Al pulsar «Todos», Comparar pasa a la competición que juega antes.
+Al pulsar «Todos», Analizar pasa a la competición que juega antes.
 
 | País | Competiciones |
 |---|---|
@@ -42,7 +42,7 @@ Dos excepciones en España:
   categorías inferiores casi nunca los tiene.
 - **Supercopa:** ESPN tiene resultado, córners, faltas, tiros, tarjetas y jugadores de todos sus
   partidos, pero no la jugada a jugada, así que no hay córners, faltas ni tiros por partes de sus
-  partidos (3 al año). Al comparar, por defecto se usan también los partidos de las demás
+  partidos (3 al año). Al analizar, por defecto se usan también los partidos de las demás
   competiciones de cada equipo, que sí los tienen.
 
 Se dejaron fuera por faltarles datos (comprobado en diciembre de 2026): las segundas divisiones salvo
@@ -66,8 +66,9 @@ indica el resultado tras la prórroga y los penaltis.
 
 La página principal (`index.html`, diseño "Golmetría") tiene estas secciones:
 
-- **Comparar** (`#comparar`): al abrir una competición salen los dos equipos de su **próximo partido**.
-  Se comparan en sus últimos 5 o 10 partidos, en toda la temporada o en
+- **Analizar** (`#analizar`; la ruta antigua `#comparar` sigue valiendo): al abrir una competición salen
+  los dos equipos de su **próximo partido**, con dos pestañas: **Estadísticas** y **Jugadores**.
+  En Estadísticas se comparan en sus últimos 5 o 10 partidos, en toda la temporada o en
   sus enfrentamientos directos; casa y fuera o "A en casa · B fuera"; **solo esta competición o todas
   las competiciones** (en las copas, por defecto todas). Medias de goles, córners, tiros a puerta,
   amarillas y faltas; resultados (V/E/D, marca primero, ambos marcan, portería a cero, gana al
@@ -78,9 +79,12 @@ La página principal (`index.html`, diseño "Golmetría") tiene estas secciones:
   selector de arriba vuelve a poner todos igual). Al pulsar un porcentaje se abre su gráfica; en la
   gráfica se elige la línea (+0,5, +1,5…) y se ve su porcentaje. **Córners ganados** dice en cuántos
   partidos tuvo cada equipo más córners que su rival, los mismos o menos (también por partes); su
-  gráfica enseña la diferencia de córners de cada partido, hacia arriba o hacia abajo. Debajo, **todos los jugadores** de los
-  dos equipos (ver «Jugadores»). Arriba, los próximos partidos de la competición: al pulsar uno
-  se comparan sus dos equipos.
+  gráfica enseña la diferencia de córners de cada partido, hacia arriba o hacia abajo. En la pestaña **Jugadores**, primero los
+  **jugadores destacados** de cada equipo, con sus patrones a la vista: cada etiqueta es una línea
+  que el jugador supera en 7 de cada 10 partidos o más (por ejemplo «Tiros +0,5 · 80%»); al pulsarla se
+  abre su gráfica. Debajo, **todos los jugadores** de los dos equipos (ver «Jugadores»); los que
+  tienen un patrón llevan el borde verde y su mejor línea. Arriba, los próximos partidos de la
+  competición: al pulsar uno se analizan sus dos equipos.
 - **Directo** (`#directo`, botón rojo de arriba): los partidos de cada día de todas las competiciones,
   de las de un país o de una sola (se elige en la fila de países y competiciones), con marcador y
   minuto. Se cambia de día con las flechas, la tira de días o el **calendario**, que enseña el mes
@@ -141,7 +145,7 @@ lo dice y cuenta solo los partidos que lo tienen.
 ## Estructura
 
 ```
-index.html       página principal (selector de país y competición, Comparar, Clasificación, Calendario,
+index.html       página principal (selector de país y competición, Analizar, Clasificación, Calendario,
                  Equipos, Jugadores y Directo)
 web.css, web.js  estilos y lógica de la página principal (lee data/)
 directo.html     redirige a la sección Directo

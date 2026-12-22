@@ -1,6 +1,7 @@
 /* web.js — Golmetría.
-   Arriba se elige país y, en el abanico, la competición. Secciones: Comparar, Clasificación (no en las copas),
-   Calendario, Equipos, Jugadores y Directo (rutas #comparar, #clasificacion, #calendario, #equipo, #jugadores, #directo).
+   Arriba se elige país y, en el abanico, la competición. Secciones: Analizar, Clasificación (no en las copas),
+   Calendario, Equipos, Jugadores y Directo (rutas #analizar, #clasificacion, #calendario, #equipo, #jugadores, #directo;
+   #comparar, el nombre antiguo de Analizar, sigue funcionando).
    Directo consulta ESPN al momento desde el navegador; el resto usa los datos guardados.
    Lee data/index.json (catálogo) y, cuando hacen falta, data/<competición>.json y data/<competición>-players.json,
    que genera update-data.cjs cada día. */
@@ -253,18 +254,19 @@ const POS = { POR: 'Portero', DEF: 'Defensa', MED: 'Centrocampista', DEL: 'Delan
 const KEY = 'golmetria-espn-v1';
 const S = { lg: 'esp.1', lc: {}, ab: {}, t: {}, cs: {}, rs: {}, cj: {}, cv: {}, cl: {}, cn: {}, n: 10, scope: 'all', venue: 'all', show: ['gf', 'ga', 'ct', 'cw', 'cf', 'yf', 'sf', 'ff'], per: {}, open: null,
   tn: 10, tv: 'all', tm: 'ct', ts: 'min', pn: 0, pt: '', pp: '', ps: 'g', plim: 30, pl: null, dk: 'sot', dx: null,
-  sqt: 0, xp: null, dn: 10, dv: 'pct', ds: 'all', coAll: false, lrow: '*' };
+  sqt: 0, xp: null, dn: 10, dv: 'pct', ds: 'all', coAll: false, lrow: '*', at: 'st' };
 try { const o = JSON.parse(localStorage.getItem(KEY) || '{}'); if (o && typeof o === 'object') Object.assign(S, o); } catch (e) { /* sin localStorage */ }
 for (const k of ['lc', 'ab', 't', 'cs', 'rs', 'cj', 'cv', 'cl', 'cn', 'per']) if (!S[k] || typeof S[k] !== 'object' || Array.isArray(S[k])) S[k] = {};
 const save = () => { try { localStorage.setItem(KEY, JSON.stringify({ ...S, pl: null, open: null, xp: null })); } catch (e) { /* nada */ } };
 S.open = null; S.pl = null; S.xp = null;
 if (![5, 10, 0].includes(S.dn)) S.dn = 10;
 if (!['*', 'co'].includes(S.lrow)) S.lrow = '*';
+if (!['st', 'pl'].includes(S.at)) S.at = 'st';
 // estadísticas nuevas: se enseñan una vez a quien ya tenía elegidas las suyas
 if (!Array.isArray(S.nw)) S.nw = [];
 for (const k of ['cw']) if (!S.nw.includes(k)) { if (Array.isArray(S.show) && !S.show.includes(k)) S.show.push(k); S.nw.push(k); }
 S.coAll = S.coAll === true;
-// Al abrir la web (o pestaña nueva) Comparar empieza en el próximo partido de cada competición;
+// Al abrir la web (o pestaña nueva) Analizar empieza en el próximo partido de cada competición;
 // los equipos que se elijan se mantienen mientras dure la visita (también al recargar).
 try { if (!sessionStorage.getItem(KEY)) { S.ab = {}; sessionStorage.setItem(KEY, '1'); } } catch (e) { /* sin sessionStorage */ }
 // pareja de inicio: el próximo partido de la competición (si ya ha pasado la jornada, el que sigue)
@@ -301,6 +303,7 @@ const ICON = {
   moon: '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 14.5A8.5 8.5 0 0 1 9.5 4a8.5 8.5 0 1 0 10.5 10.5z"/></svg>',
   bars: '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="M5 20V12M12 20V5M19 20v-9M3 20h18"/></svg>',
   cal: '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3.5" y="5" width="17" height="15" rx="2"/><path d="M3.5 10h17M8 3v4M16 3v4"/></svg>',
+  shirt: '<svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" aria-hidden="true"><path d="M8.5 3 3 6l2 5 2.2-1V21h9.6V10l2.2 1 2-5-5.5-3c-.6 1.6-1.9 2.4-3.5 2.4S9.1 4.6 8.5 3z"/></svg>',
   cmp: '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" aria-hidden="true"><path d="M5 20V11M12 20V4M19 20v-6"/></svg>',
 };
 const arrowI = d => `<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="${d}"/></svg>`;
@@ -360,7 +363,7 @@ function sentence(m, a, b, A, B, na, nb, h) {
 // filas de una tarjeta: [id, texto, texto corto, prueba, «con ...»]; las normales son líneas «Más de X»
 const rowsOf = (m, th) => m.rows ?? th.map(x => [x, `Más de ${f1(x)}`, `+${f1(x)}`, v => v > x, `con más de ${f1(x)}`]);
 const signed = v => { const t = Number.isInteger(v) ? String(Math.abs(v)) : f1(Math.abs(v)); return v > 0 ? '+' + t : v < 0 ? '−' + t : '0'; };
-// win: partidos de esta tarjeta ({ n: 5, 10 o 0, h: entre ellos }), elegidos en la propia tarjeta (Comparar)
+// win: partidos de esta tarjeta ({ n: 5, 10 o 0, h: entre ellos }), elegidos en la propia tarjeta (Analizar)
 function statCard(L, m, sides, ctx, h, multi, win) {
   const pk = ctx + m.k;
   const hasHalf = sides.some(s => s.l.some(x => m.f(x, '1') != null));
@@ -480,20 +483,20 @@ const hideTip = () => { tip.hidden = true; };
 function nextStrip(L) {
   const l = L.next.slice(0, 12); if (!l.length) return '';
   const [ca, cb] = S.ab[L.id];
-  return `<p class="nxl">Próximos partidos · pulsa uno para compararlo</p><div class="nx" role="group" aria-label="Próximos partidos">${l.map(n => {
+  return `<p class="nxl">Próximos partidos · pulsa uno para analizarlo</p><div class="nx" role="group" aria-label="Próximos partidos">${l.map(n => {
     const H = TT(n.h), A = TT(n.a);
     return `<button type="button" class="nxi" data-nx="${esc(n.h)}|${esc(n.a)}" aria-pressed="${n.h === ca && n.a === cb}" aria-label="${esc(`${H.n} contra ${A.n}, ${ndt(n)}`)}"><small>${esc(ndt(n))}${n.r && L.type !== 'league' ? ' · ' + esc(roundName(n.r)) : ''}</small><span>${badge(H, 22)}${esc(H.ab)}<i>-</i>${esc(A.ab)}${badge(A, 22)}</span></button>`;
   }).join('')}</div>`;
 }
 function nextCard(L, max = 10) {
   if (!L.next.length) return '';
-  return `<article class="card"><div class="hd"><div><h2>Próximos partidos</h2><p class="mut">Pulsa «Comparar» para ver las estadísticas de los dos equipos.</p></div></div>
-  <ol class="ml nl">${L.next.slice(0, max).map(n => `<li><span class="d">${esc(ndt(n).replace(' · ', ', '))}${n.r && L.type !== 'league' ? '<br>' + esc(roundName(n.r)) : ''}</span><span class="tn" style="flex-wrap:wrap;gap:4px 8px">${badge(TT(n.h), 22)}${esc(TT(n.h).n)} <span class="mut">-</span> ${esc(TT(n.a).n)} ${badge(TT(n.a), 22)}</span><button type="button" class="more sm" data-nxc="${esc(n.h)}|${esc(n.a)}">Comparar</button></li>`).join('')}</ol></article>`;
+  return `<article class="card"><div class="hd"><div><h2>Próximos partidos</h2><p class="mut">Pulsa «Analizar» para ver las estadísticas de los dos equipos y de sus jugadores.</p></div></div>
+  <ol class="ml nl">${L.next.slice(0, max).map(n => `<li><span class="d">${esc(ndt(n).replace(' · ', ', '))}${n.r && L.type !== 'league' ? '<br>' + esc(roundName(n.r)) : ''}</span><span class="tn" style="flex-wrap:wrap;gap:4px 8px">${badge(TT(n.h), 22)}${esc(TT(n.h).n)} <span class="mut">-</span> ${esc(TT(n.a).n)} ${badge(TT(n.a), 22)}</span><button type="button" class="more sm" data-nxc="${esc(n.h)}|${esc(n.a)}">Analizar</button></li>`).join('')}</ol></article>`;
 }
 
-/* ---------- Comparar ---------- */
+/* ---------- Analizar: estadísticas de los dos equipos y sus jugadores ---------- */
 function vCompare(L) {
-  if (L.teams.length < 2 || S.ab[L.id].length < 2) { app.innerHTML = `<section class="green"><div class="wrap">${eyebrow(L)}<h1>Comparar</h1></div></section><div class="wrap sec"><p class="empty">Todavía no hay equipos en esta competición.</p></div>`; return; }
+  if (L.teams.length < 2 || S.ab[L.id].length < 2) { app.innerHTML = `<section class="green"><div class="wrap">${eyebrow(L)}<h1>Analizar</h1></div></section><div class="wrap sec"><p class="empty">Todavía no hay equipos en esta competición.</p></div>`; return; }
   const sc = scopeOf(L), multi = sc === 'all', [ca, cb] = S.ab[L.id], A = TT(ca), B = TT(cb), h = S.scope === 'h2h';
   const first = multi ? Object.values(C).reduce((a, x) => Math.min(a, x.first), L.first) : L.first;
   // partidos de cada equipo para n = 5, 10 o 0 (temporada o todos los enfrentamientos)
@@ -510,12 +513,25 @@ function vCompare(L) {
     const m = MK[k], va = la.map(x => m.f(x, 'ft')).filter(v => v != null), vb = lb.map(x => m.f(x, 'ft')).filter(v => v != null), a = avg(va), b = avg(vb), mx = Math.max(a, b) || 1;
     return `<div class="drow"><span class="dv va">${va.length ? f1(a) : '—'}</span><div class="dt ta" aria-hidden="true"><i style="width:${a / mx * 100}%"></i></div><span class="dl">${m.n}</span><div class="dt tb" aria-hidden="true"><i style="width:${b / mx * 100}%"></i></div><span class="dv vb">${vb.length ? f1(b) : '—'}</span></div>`;
   }).join('');
-  app.innerHTML = `<section class="green"><div class="wrap">${eyebrow(L)}
+  // dos pestañas: estadísticas de los equipos o sus jugadores
+  const at = S.at === 'pl' ? 'pl' : 'st', pn = [5, 10, 0].includes(S.dn) ? S.dn : 10;
+  const atabs = `<div class="atabs" role="group" aria-label="Qué analizar">${[['st', ICON.bars, 'Estadísticas'], ['pl', ICON.shirt, 'Jugadores']].map(([v, ic, t]) => `<button type="button" data-at="${v}" aria-pressed="${at === v}">${ic}<span>${t}</span></button>`).join('')}</div>`;
+  const phead = `${eyebrow(L)}
     <h1>${esc(A.n)} <span class="vs">vs</span> ${esc(B.n)}</h1>
     ${nextStrip(L)}
     <div class="pick"><label class="fld"><span>Equipo A</span><select id="selA">${tOpts(L, ca)}</select></label>
      <button type="button" class="ic" id="swap" aria-label="Intercambiar equipos">${ICON.swap}</button>
-     <label class="fld"><span>Equipo B</span><select id="selB">${tOpts(L, cb)}</select></label></div>
+     <label class="fld"><span>Equipo B</span><select id="selB">${tOpts(L, cb)}</select></label></div>${atabs}`;
+  if (at === 'pl') {
+    app.innerHTML = `<section class="green"><div class="wrap">${phead}
+    <div class="ctrls"><div class="seg" role="group" aria-label="Partidos de cada jugador">${[[5, 'Últimos 5'], [10, 'Últimos 10'], [0, 'Temporada']].map(([v, t]) => `<button type="button" data-dn="${v}" aria-pressed="${v === pn}">${t}</button>`).join('')}</div></div>
+    <p class="atn">Partidos que ha jugado cada jugador esta temporada${multi ? ', en todas sus competiciones' : ` en ${esc(L.short)} y las demás competiciones de la web`}.</p>
+  </div></section>
+  <section class="wrap sec">${destCard(L, [A, B], pn)}${squadCard(L, [A, B], 'c')}</section>`;
+    $('#selA').value = ca; $('#selB').value = cb;
+    return;
+  }
+  app.innerHTML = `<section class="green"><div class="wrap">${phead}
     <div class="ctrls">${seg('n', [[5, 'Últimos 5'], [10, 'Últimos 10'], [0, h ? 'Todos' : 'Temporada']], S.n, 'Partidos')}
      ${seg('scope', [['all', 'Contra cualquiera'], ['h2h', 'Entre ellos']], S.scope, 'Rival')}
      ${seg('venue', [['all', 'Casa y fuera'], ['split', h ? `En casa de ${esc(A.ab)}` : `${esc(A.ab)} en casa · ${esc(B.ab)} fuera`]], S.venue, 'Campo')}
@@ -532,7 +548,7 @@ function vCompare(L) {
      const n = [5, 10, 0].includes(S.cn['c' + m.k]) ? S.cn['c' + m.k] : S.n, [xa, xb] = lists(n);
      return statCard(L, m, [{ T: A, l: xa, col: 'var(--a)' }, { T: B, l: xb, col: 'var(--b)' }], 'c', h, multi, { n, h });
    }).join('') || '<p class="empty">Elige al menos una estadística.</p>'}</div>
-   ${squadCard(L, [A, B], 'c')}</section>`;
+   <button type="button" class="more ato" data-at="pl">${ICON.shirt}Ver los jugadores de los dos equipos</button></section>`;
   $('#selA').value = ca; $('#selB').value = cb;
 }
 
@@ -611,6 +627,38 @@ function pBody(pid, where, close) {
   return `${head}<div class="ptiles">${tiles}</div><p class="mut pnote">Esta temporada${comps.length ? ` en ${esc(comps.join(', '))}` : ''}.</p>
   ${ctrls}<h4 class="pst">${esc(st.n)} · ${n ? `últimos ${plural(last.length, 'partido')}` : `${plural(last.length, 'partido')} de la temporada`}</h4>${body}`;
 }
+// Patrones de un jugador: para cada estadística, la línea más alta que supera en 7 de cada 10 partidos o más
+// (de los que ha jugado). Con pocos partidos no se calcula. score ordena a los destacados.
+const PW = { g: 3, as: 3, y: 2, sot: 1.5, sh: 1, f: 1 };
+let PATC = {};
+function pats(pid, n) {
+  const key = pid + '|' + n; if (key in PATC) return PATC[key];
+  const ap = apps(pid), last = n ? ap.slice(0, n) : ap, out = [];
+  if (last.length >= (n === 5 ? 4 : 5)) for (const st of PST) {
+    const vals = last.map(o => o.l[st.i] || 0); let best = null;
+    for (const x of st.th) { const k = vals.filter(v => v > x).length, pc = pct(k, vals.length); if (pc >= 70) best = { st, x, k, n: vals.length, pc }; }
+    if (best) out.push(best);
+  }
+  out.sort((a, b) => PW[b.st.k] * (b.x + .5) * b.pc - PW[a.st.k] * (a.x + .5) * a.pc);
+  return PATC[key] = { n: last.length, pats: out, score: out.reduce((a, z) => a + PW[z.st.k] * (z.x + .5) * z.pc / 100, 0) };
+}
+const patTxt = z => `${z.st.n} +${f1(z.x)}`;
+function destCard(L, teams, n) {
+  if (!Object.values(C).some(x => x.hasPlayers)) return `<article class="card"><p class="empty">Todavía no hay estadísticas de jugadores de ${esc(L.short)} esta temporada.</p></article>`;
+  const open = S.xp && S.xp.c === 'd' ? S.xp.id : null;
+  const cols = teams.map(t => {
+    const ps = squad(L, t.id).map(p => ({ p, q: pats(p.id, n) })).filter(o => o.q.pats.length).sort((a, b) => b.q.score - a.q.score).slice(0, 5);
+    const rows = ps.map(({ p, q }) => {
+      const on = p.id === open;
+      return `<li class="dst${on ? ' on' : ''}"><button type="button" class="dpl" data-xp="d|${esc(p.id)}" aria-expanded="${on}">${pav(p.id, t, p.num, 'm')}<span><b>${esc(p.name)}</b><small>${esc([POS[p.pos], p.num ? 'Nº ' + p.num : '', plural(q.n, 'partido') + ' jugados'].filter(Boolean).join(' · '))}</small></span><span class="chev" aria-hidden="true"></span></button>
+      <div class="pats">${q.pats.map(z => `<button type="button" class="pat" data-xpk="d|${esc(p.id)}|${z.st.k}|${z.x}" aria-label="${esc(`${p.name}: más de ${f1(z.x)} en ${z.st.n.toLowerCase()} en ${z.k} de ${z.n} partidos. Ver gráfica`)}"><span>${esc(patTxt(z))}</span><b>${z.pc}%</b><small>${z.k}/${z.n}</small></button>`).join('')}</div>
+      ${on ? `<div class="ppanel" role="region" aria-label="${esc('Estadísticas de ' + p.name)}">${pBody(p.id, 'app', 'data-xclose')}</div>` : ''}</li>`;
+    }).join('');
+    return `<div class="dcol"><h3 class="tn">${badge(t, 24)}${esc(t.n)}</h3>${rows ? `<ol class="dlist">${rows}</ol>` : '<p class="empty">Ningún jugador supera una línea en 7 de cada 10 partidos.</p>'}</div>`;
+  }).join('');
+  return `<article class="card"><div class="hd"><div><h2>Jugadores destacados</h2><p class="mut">Los que más repiten: cada etiqueta es una línea que el jugador supera en 7 de cada 10 partidos o más (por ejemplo, «Tiros a puerta +0,5 · 80%» es que tiró a puerta en 8 de cada 10). Pulsa una etiqueta para ver su gráfica, o el jugador para ver todas sus estadísticas.</p></div></div>
+  <div class="dcols">${cols}</div></article>`;
+}
 const PGRP = [['POR', 'Porteros'], ['DEF', 'Defensas'], ['MED', 'Centrocampistas'], ['DEL', 'Delanteros'], ['', 'Sin posición']];
 const dorsal = p => /^\d+$/.test(p.num) ? +p.num : 999;
 // plantilla de un equipo: la oficial de ESPN o, si no la hay, los jugadores que han salido en las alineaciones
@@ -622,13 +670,14 @@ function squad(L, c) {
 function squadCard(L, teams, ctx) {
   const k = teams.length > 1 && S.sqt === 1 ? 1 : 0, t = teams[k], ps = squad(L, t.id);
   const open = S.xp && S.xp.c === ctx ? S.xp.id : null;
+  const n = [5, 10, 0].includes(S.dn) ? S.dn : 10;
   const tile = p => {
-    const on = p.id === open, a = age(p.dob);
-    return `<button type="button" class="pt" data-xp="${ctx}|${esc(p.id)}" aria-expanded="${on}">${pav(p.id, t, p.num, '', p.name)}<span class="pn"><b>${esc(p.name)}</b><small>${esc([p.num ? 'Nº ' + p.num : '', a != null ? a + ' años' : ''].filter(Boolean).join(' · ')) || '&nbsp;'}</small></span></button>`
+    const on = p.id === open, a = age(p.dob), z = pats(p.id, n).pats[0];
+    return `<button type="button" class="pt${z ? ' hot' : ''}" data-xp="${ctx}|${esc(p.id)}" aria-expanded="${on}">${pav(p.id, t, p.num, '', p.name)}<span class="pn"><b>${esc(p.name)}</b><small>${esc([p.num ? 'Nº ' + p.num : '', a != null ? a + ' años' : ''].filter(Boolean).join(' · ')) || '&nbsp;'}</small>${z ? `<em>${esc(patTxt(z))} · ${z.pc}%</em>` : ''}</span></button>`
       + (on ? `<div class="ppanel" role="region" aria-label="${esc('Estadísticas de ' + p.name)}">${pBody(p.id, 'app', 'data-xclose')}</div>` : '');
   };
   const groups = PGRP.map(([pos, nm]) => { const g = ps.filter(p => (POS[p.pos] ? p.pos : '') === pos); return g.length ? `<h3 class="sqh">${nm} <span class="mut">${g.length}</span></h3><div class="sqg">${g.map(tile).join('')}</div>` : ''; }).join('');
-  return `<article class="card squad"><div class="hd"><div><h2>Jugadores</h2><p class="mut">${L.sq?.[t.id] ? 'Plantilla oficial' : 'Jugadores que han salido en las alineaciones'} de ${esc(t.n)}. Pulsa un jugador para ver sus estadísticas de esta temporada.</p></div>
+  return `<article class="card squad"><div class="hd"><div><h2>Jugadores</h2><p class="mut">${L.sq?.[t.id] ? 'Plantilla oficial' : 'Jugadores que han salido en las alineaciones'} de ${esc(t.n)}. Pulsa un jugador para ver sus estadísticas de esta temporada. Los que tienen un patrón llevan el borde verde y debajo su mejor línea.</p></div>
     ${teams.length > 1 ? `<div class="seg sqt" role="group" aria-label="Equipo">${teams.map((x, i) => `<button type="button" data-sqt="${i}" aria-pressed="${i === k}"><span class="tn">${badge(x, 20)}${esc(x.s || x.n)}</span></button>`).join('')}</div>` : ''}</div>
     ${groups || '<p class="empty">No hay plantilla de este equipo.</p>'}</article>`;
 }
@@ -724,7 +773,7 @@ function fxRow(L, g, f, tbc) {
   const w = f.g ? (f.p ? (f.p[0] > f.p[1] ? 'h' : 'a') : f.g[0] > f.g[1] ? 'h' : f.g[0] < f.g[1] ? 'a' : '') : '';
   const moved = g.kind === 'j' && Math.abs(f.dt - g.med) > 4 * DAY ? (f.dt < g.med ? 'adelantado' : 'aplazado') : '';
   const note = [f.x === 'et' ? 'tras prórroga' : '', f.p ? `penaltis ${f.p[0]}-${f.p[1]}` : '', legNote(g, f)].filter(Boolean).join(' · ');
-  const act = !f.g && !f.x && !th && !ta && inC(f.h) && inC(f.a) ? `<button type="button" class="more sm" data-nxc="${esc(f.h)}|${esc(f.a)}" aria-label="${esc(`Comparar ${H.n} y ${A.n}`)}">${ICON.cmp}<span class="ct">Comparar</span></button>` : '';
+  const act = !f.g && !f.x && !th && !ta && inC(f.h) && inC(f.a) ? `<button type="button" class="more sm" data-nxc="${esc(f.h)}|${esc(f.a)}" aria-label="${esc(`Analizar ${H.n} contra ${A.n}`)}">${ICON.cmp}<span class="ct">Analizar</span></button>` : '';
   return `<li class="fx"><span class="t">${tbc ? '<span title="Hora por confirmar">—</span>' : hhmm(f.dt)}${moved ? `<span class="tag">${moved}</span>` : ''}</span>
    <span class="tm h${w === 'h' ? ' w' : ''}">${nm(f.h, H, th)}${th ? '' : badge(H, 22)}</span>
    ${f.g ? `<b class="sc">${f.g[0]}-${f.g[1]}</b>` : `<span class="sc pend">${XST[f.x] ? `<span class="xst">${XST[f.x]}</span>` : '-'}</span>`}
@@ -747,7 +796,7 @@ function calBody(L, g) {
 }
 const RNOTE = {
   'esp.copa_del_rey': 'Aparecen todos los partidos de la Copa; las estadísticas de la web solo usan los que juega algún equipo de LaLiga (en los demás no hay todos los datos).',
-  'esp.super_cup': 'No hay córners, faltas ni tiros por partes de la Supercopa. Al comparar, por defecto se usan también los partidos de LaLiga, Copa y competiciones europeas, que sí los tienen.',
+  'esp.super_cup': 'No hay córners, faltas ni tiros por partes de la Supercopa. Al analizar, por defecto se usan también los partidos de LaLiga, Copa y competiciones europeas, que sí los tienen.',
   'ita.coppa_italia': 'Las estadísticas de la web no incluyen la ronda previa entre equipos de Serie C, porque no hay datos de esos partidos.',
 };
 let CALG = null; // jornadas o rondas de la vista actual (para los botones anterior y siguiente)
@@ -876,6 +925,14 @@ function openP(id) { S.pl = id; S.dx = null; dlgRender(); if (!dlg.open) dlg.sho
 
 /* ---------- Selector de país y competición ---------- */
 const compsOf = co => IDX ? IDX.comps.filter(c => c.country === co) : [];
+// lleva una fila deslizable hasta un botón moviendo solo la fila (scrollIntoView movería también la página)
+const rowTo = (row, el, center) => {
+  if (!row || !el) return;
+  const r = row.getBoundingClientRect(), e = el.getBoundingClientRect();
+  if (center) row.scrollLeft += e.left - r.left - (r.width - e.width) / 2;
+  else if (e.left < r.left) row.scrollLeft += e.left - r.left - 8;
+  else if (e.right > r.right) row.scrollLeft += e.right - r.right + 8;
+};
 let lastCo = null;
 // "Todos" en la fila de países: salen todas las competiciones. Directo guarda su propia elección (de inicio, Todos).
 const coAll = () => view() === 'directo' ? S.lrow === '*' : S.coAll;
@@ -901,8 +958,8 @@ function renderSel() {
     + list.map((x, i) => `<button type="button" data-lg="${esc(x.id)}" aria-pressed="${one && x.id === S.lg}" style="--i:${i + (live ? 1 : 0)}">${all ? flag(x.country, 16) : ''}${esc(x.short)}</button>`).join('');
   cp.setAttribute('aria-label', all ? 'Todas las competiciones' : `Competiciones de ${coName(co)}`);
   cp.classList.toggle('fan', lastCo !== null && lastCo !== key);
-  if (lastCo !== key) { cp.scrollLeft = 0; const b = cs.querySelector('[aria-pressed=true]'); if (b && lastCo === null) b.scrollIntoView({ block: 'nearest', inline: 'center' }); }
-  if (one) { const b = cp.querySelector('[aria-pressed=true]'); if (b && all) b.scrollIntoView({ block: 'nearest', inline: 'nearest' }); }
+  if (lastCo !== key) { cp.scrollLeft = 0; if (lastCo === null) rowTo(cs, cs.querySelector('[aria-pressed=true]'), true); }
+  if (one && all) rowTo(cp, cp.querySelector('[aria-pressed=true]'));
   lastCo = key;
 }
 
@@ -1004,7 +1061,7 @@ function liveStats(m, j, items) {
 }
 function lPanel(m) {
   const inC = id => curComps(id).some(x => x?.id === m.lg), o = LV.sum[m.id], cmp = COMP[m.lg] && inC(m.h.T.id) && inC(m.a.T.id);
-  const toCmp = `<button type="button" class="more sm" data-lcmp="${esc(m.lg)}|${esc(m.h.T.id)}|${esc(m.a.T.id)}">${ICON.cmp}Comparar estos equipos</button>`;
+  const toCmp = `<button type="button" class="more sm" data-lcmp="${esc(m.lg)}|${esc(m.h.T.id)}|${esc(m.a.T.id)}">${ICON.cmp}Analizar este partido</button>`;
   if (!o?.j) return o?.err ? `<p class="empty">No se han podido cargar las estadísticas de este partido (${esc(o.err)}). <button type="button" class="more sm" data-lretry="${esc(m.id)}">Reintentar</button></p>`
     : '<p class="mut lload">Cargando estadísticas…</p>';
   if (m.state === 'pre') return `<p class="empty">El partido aún no ha empezado${m.tv ? `: empieza a las ${m.dt.toLocaleTimeString('es-ES', { hour: '2-digit', minute: '2-digit' })}` : ''}. Las estadísticas aparecerán aquí en cuanto ruede el balón.</p>${m.venue ? `<p class="mut lfoot">${esc(m.venue)}</p>` : ''}${cmp ? `<p class="lact">${toCmp}</p>` : ''}`;
@@ -1094,7 +1151,7 @@ function vLive() {
     ${groups.map(g => `<article class="card lcard"><div class="lch">${flag(g.c.country, 20)}<h2>${esc(g.c.name)}</h2><span class="mut">${plural(g.l.length, 'partido')}</span></div><ol class="lml">${g.l.map(lRow).join('')}</ol></article>`).join('')
       || `<p class="empty">No hay partidos de ${liveOf()} el ${esc(dl)}.</p>`}
     ${errs.length ? `<p class="mut lfoot">No se han podido cargar los partidos de ${esc(errs.map(c => c.short).join(', '))}. <button type="button" class="more sm" data-lreload>Reintentar</button></p>` : ''}</section>`;
-  const sel = $('.jfan [aria-pressed=true]'); if (sel) sel.scrollIntoView({ block: 'nearest', inline: 'center' });
+  rowTo($('.jfan'), $('.jfan [aria-pressed=true]'), true);
   // el partido abierto: cargar (o refrescar) sus estadísticas
   const open = LV.x && list.find(m => m.lg + '|' + m.id === LV.x); if (open) loadSum(open);
 }
@@ -1115,8 +1172,9 @@ setInterval(() => {
 }, 30000);
 
 /* ---------- Render y eventos ---------- */
-const VIEWS = { comparar: vCompare, clasificacion: vTable, calendario: vCal, equipo: vTeam, jugadores: vPlayers, directo: vLive };
-const view = () => { const h = location.hash.slice(1); return !VIEWS[h] ? 'comparar' : h === 'clasificacion' && COMP[S.lg]?.type === 'cup' ? 'calendario' : h; };
+const VIEWS = { analizar: vCompare, clasificacion: vTable, calendario: vCal, equipo: vTeam, jugadores: vPlayers, directo: vLive };
+if (location.hash === '#comparar') history.replaceState(null, '', '#analizar'); // nombre antiguo
+const view = () => { const h = location.hash.slice(1); return !VIEWS[h] ? 'analizar' : h === 'clasificacion' && COMP[S.lg]?.type === 'cup' ? 'calendario' : h; };
 const sig = el => {
   if (!el || el === D.body || !app.contains(el)) return null;
   if (el.id) return '#' + el.id;
@@ -1126,40 +1184,46 @@ const sig = el => {
 // competiciones que hay que cargar para la vista (con "Todas las competiciones")
 function needed(v, L) {
   if (scopeOf(L) !== 'all') return [];
-  const ts = v === 'comparar' ? S.ab[L.id] : v === 'equipo' ? [S.t[L.id]] : [];
+  const ts = v === 'analizar' ? S.ab[L.id] : v === 'equipo' ? [S.t[L.id]] : [];
   return [...new Set(ts.flatMap(teamComps))].filter(id => !C[id] && !FAILED[id]);
 }
+// KEEPY: a qué altura de la página volver cuando termine de cargar lo que falta (null: la actual)
+let KEEPY = null;
+const top0 = () => { if (KEEPY != null) KEEPY = 0; scrollTo(0, 0); };
+const keepY = y => { if ($('#app .loading')) KEEPY = y; else if (Math.abs(scrollY - y) > 1) scrollTo(0, y); };
 function render() {
+  const y = KEEPY ?? scrollY; KEEPY = null; PATC = {};
   const f = sig(D.activeElement);
   hideTip(); ro.disconnect(); PEND = [];
   renderSel();
   const v = view();
   $$('#views a[href^="#"], .live').forEach(a => a.setAttribute('aria-current', a.getAttribute('href') === '#' + v ? 'page' : 'false'));
   const ct = $('#views a[href="#clasificacion"]'); if (ct) ct.hidden = COMP[S.lg]?.type === 'cup'; // las copas no tienen clasificación
-  if (!IDX) { app.innerHTML = idxErr ? errBox(idxErr) : loadingBox(); return; }
-  if (v === 'directo') { vLive(); if (f) { const el = D.querySelector(f); if (el) el.focus({ preventScroll: true }); } return; } // no necesita los datos guardados
+  if (!IDX) { app.innerHTML = idxErr ? errBox(idxErr) : loadingBox(); KEEPY = y; return; }
+  if (v === 'directo') { vLive(); if (f) { const el = D.querySelector(f); if (el) el.focus({ preventScroll: true }); } keepY(y); return; } // no necesita los datos guardados
   const id = S.lg, L = C[id];
   if (!L) {
     if (FAILED[id]) { app.innerHTML = errBox(FAILED[id]); return; }
-    app.innerHTML = loadingBox();
+    app.innerHTML = loadingBox(); KEEPY = y;
     loadComp(id).catch(e => { FAILED[id] = e.message; }).then(() => { if (id === S.lg) render(); });
     return;
   }
   fix(L);
   const need = needed(v, L);
   if (need.length) {
-    app.innerHTML = loadingBox('Cargando los partidos de estos equipos en sus otras competiciones…');
+    app.innerHTML = loadingBox('Cargando los partidos de estos equipos en sus otras competiciones…'); KEEPY = y;
     Promise.all(need.map(x => loadComp(x).catch(e => { FAILED[x] = e.message; }))).then(() => { if (id === S.lg) render(); });
     return;
   }
   VIEWS[v](L);
   $$('#app .chart').forEach(el => { el._spec = PEND[+el.dataset.c]; ro.observe(el); draw(el); });
   if (f) { const el = D.querySelector(f); if (el) el.focus({ preventScroll: true }); }
+  keepY(y);
 }
 const go = () => { save(); render(); };
 // al abrir la ficha de un jugador, que se vea: si queda por debajo de la pantalla, sube su foto arriba
 const showPanel = key => {
-  const b = $(`[data-xp="${CSS.escape(key)}"]`), pn = b && b.nextElementSibling; if (!pn) return;
+  const b = $(`[data-xp="${CSS.escape(key)}"]`), pn = b && (b.closest('.dst')?.querySelector('.ppanel') ?? b.nextElementSibling); if (!pn) return;
   if (pn.getBoundingClientRect().bottom > innerHeight) b.scrollIntoView({ block: 'start', behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' });
 };
 // tras cambiar una tarjeta de porcentajes a gráfica (o al revés), que siga a la vista
@@ -1192,7 +1256,20 @@ D.addEventListener('click', e => {
     return;
   }
   // plantilla: abrir y cerrar la ficha de un jugador, cambiar de equipo y elegir qué ver en la ficha
-  if (d.xp) { const [c, id] = d.xp.split('|'), was = S.xp && S.xp.c === c && S.xp.id === id; S.xp = was ? null : { c, id }; S.dx = null; go(); if (!was) showPanel(b.dataset.xp); return; }
+  if (d.at) { S.at = d.at; go(); if (b.classList.contains('ato')) { const t = $('.atabs'); t?.scrollIntoView({ block: 'start' }); t?.querySelector('[data-at="pl"]')?.focus({ preventScroll: true }); } return; }
+  // etiqueta de un patrón: abre la ficha en esa gráfica y, si queda por debajo de la pantalla, baja hasta ella
+  if (d.xpk) {
+    const [c, id, k, x] = d.xpk.split('|'); S.xp = { c, id }; S.dk = k; S.dx = +x; S.dv = 'chart'; go();
+    const h = $(`[data-xp="${CSS.escape(c + '|' + id)}"]`)?.closest('.dst')?.querySelector('.pst');
+    if (h && h.getBoundingClientRect().bottom > innerHeight - 220) h.scrollIntoView({ block: 'start', behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' });
+    return;
+  }
+  if (d.xp) {
+    const [c, id] = d.xp.split('|'), was = S.xp && S.xp.c === c && S.xp.id === id; S.xp = was ? null : { c, id }; S.dx = null;
+    // destacados: la ficha se abre en su mejor patrón
+    if (!was && c === 'd') { const z = pats(id, [5, 10, 0].includes(S.dn) ? S.dn : 10).pats[0]; if (z) { S.dk = z.st.k; S.dx = z.x; } }
+    go(); if (!was) showPanel(b.dataset.xp); return;
+  }
   if ('xclose' in d) { const o = S.xp; S.xp = null; go(); if (o) $(`[data-xp="${o.c}|${CSS.escape(o.id)}"]`)?.focus(); return; }
   if (d.sqt) { S.sqt = +d.sqt; S.xp = null; go(); return; }
   if (d.dk) { S.dk = d.dk; S.dx = null; go(); return; }
@@ -1207,7 +1284,7 @@ D.addEventListener('click', e => {
   if (d.lp) { LV.p = d.v; render(); return; }
   if (d.lretry) { delete LV.sum[d.lretry]; render(); return; }
   if ('lreload' in d) { for (const k in LV.err) delete LV.err[k]; render(); return; }
-  if (d.lcmp) { const [lg, h, a] = d.lcmp.split('|'); if (S.lg !== lg) setComp(lg); S.ab[lg] = [h, a]; S.open = null; save(); location.hash = 'comparar'; scrollTo(0, 0); return; }
+  if (d.lcmp) { const [lg, h, a] = d.lcmp.split('|'); if (S.lg !== lg) setComp(lg); S.ab[lg] = [h, a]; S.open = null; S.at = 'st'; save(); location.hash = 'analizar'; top0(); return; }
   // país (o "Todos") y competición; en Directo, el país o "Todos" enseñan todas sus competiciones a la vez
   if (d.co) {
     if (view() === 'directo') { S.lrow = d.co === '*' ? '*' : 'co'; S.ds = 'all'; }
@@ -1218,9 +1295,9 @@ D.addEventListener('click', e => {
   }
   if (d.lg === '*') { S.ds = 'all'; go(); return; }
   if (d.lg) { const live = view() === 'directo'; if (S.lg !== d.lg) setComp(d.lg); else if (!live) return; if (live) S.ds = 'this'; go(); return; }
-  if (d.go) { setComp(d.go); go(); scrollTo(0, 0); return; }
+  if (d.go) { setComp(d.go); go(); top0(); return; }
   if (d.nx) { S.ab[S.lg] = d.nx.split('|'); S.open = null; go(); return; }
-  if (d.nxc) { S.ab[S.lg] = d.nxc.split('|'); S.open = null; save(); if (location.hash === '#comparar' || !location.hash) render(); else location.hash = 'comparar'; scrollTo(0, 0); return; }
+  if (d.nxc) { S.ab[S.lg] = d.nxc.split('|'); S.open = null; save(); if (view() === 'analizar') render(); else location.hash = 'analizar'; top0(); return; }
   if (d.cs) { S.cs[d.cs] = d.v; S.open = null; go(); return; }
   if (d.rs) { S.rs[d.rs] = +d.v; go(); return; }
   if (d.cj) {
@@ -1245,7 +1322,7 @@ D.addEventListener('click', e => {
   if (d.ps) { S.ps = d.ps; S.plim = 30; go(); return; }
   if ('more' in d) { S.plim += 30; go(); return; }
   if (d.p) { openP(d.p); return; }
-  if (d.team) { S.t[S.lg] = d.team; save(); if (location.hash === '#equipo') render(); else location.hash = 'equipo'; scrollTo(0, 0); }
+  if (d.team) { S.t[S.lg] = d.team; save(); if (location.hash === '#equipo') render(); else location.hash = 'equipo'; top0(); }
 });
 D.addEventListener('change', e => {
   const t = e.target, ab = S.ab[S.lg];
@@ -1261,6 +1338,6 @@ D.addEventListener('keydown', e => { if (e.key === 'Escape') hideTip(); });
 addEventListener('scroll', hideTip, { passive: true });
 dlg.addEventListener('close', () => { S.pl = null; hideTip(); });
 dlg.addEventListener('click', e => { if (e.target === dlg) dlg.close(); });
-addEventListener('hashchange', () => { S.open = null; render(); scrollTo(0, 0); });
+addEventListener('hashchange', () => { S.open = null; KEEPY = 0; render(); scrollTo(0, 0); });
 render();
 })();
