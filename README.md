@@ -70,8 +70,14 @@ La página principal (`index.html`, diseño "Golmetría") tiene cuatro secciones
   gráfico partido a partido al pulsar un porcentaje; jugadores clave. Arriba, los próximos partidos de
   la competición: al pulsar uno se comparan sus dos equipos.
 - **Clasificación** (`#clasificacion`): la oficial de ESPN, con las zonas (Champions, descenso…) y las
-  sanciones de puntos; en las competiciones europeas, la fase liga y las eliminatorias. En las copas
-  esta sección se llama **Eliminatorias** y muestra los resultados ronda a ronda de cada edición.
+  sanciones de puntos; en las competiciones europeas, la fase liga y las eliminatorias. Las copas no
+  tienen esta sección.
+- **Calendario** (`#calendario`): todos los partidos de la temporada, jugados y pendientes, por jornadas
+  (ligas y fase liga europea) o por rondas (copas y eliminatorias). Se abre en la próxima jornada; con
+  las flechas o el abanico de números se elige cualquier otra. Los cruces aún sin rival salen como
+  «Por decidir» y se rellenan solos cuando ESPN los publica; las rondas sin partidos muestran las fechas
+  que da ESPN si son concretas. En las eliminatorias a doble partido se indica la ida y el global. En las
+  copas se pueden ver también los resultados de las ediciones anteriores.
 - **Equipos** (`#equipo`): medias y puesto en la competición, estadística frente a la media de la
   competición, lista de partidos, plantilla y "también juega en" para saltar a sus otras competiciones.
 - **Jugadores** (`#jugadores`): ranking por goles, asistencias, tiros, tiros a puerta, faltas,
@@ -79,6 +85,21 @@ La página principal (`index.html`, diseño "Golmetría") tiene cuatro secciones
 
 `directo.html` es la versión anterior, con los **partidos en directo** de cada día (marcadores,
 alineaciones, jugadas por parte, clasificación y buscador), que consulta ESPN al momento.
+
+### Jornadas del calendario
+
+ESPN no publica el número de jornada, así que `update-data.cjs` lo calcula con las fechas: en una liga
+cada equipo juega una vez por jornada. La fecha central de cada jornada sale de los partidos de los
+equipos; cada partido va a la jornada de su fecha, y los aplazados o adelantados, a la única jornada a la
+que les faltan esos dos equipos (si hay varias posibles, se usa que cada pareja se enfrenta una vez en
+cada vuelta, cuando la liga lo cumple, y si no, la que queda claramente más cerca en el tiempo). Si el
+resultado no cuadra (cada jornada con todos sus partidos y cada equipo una vez), no se numera: la web
+agrupa por semanas. Comprobado con aplazamientos reales (Valencia-Real Madrid y Barcelona-Osasuna de
+2024/25 en las jornadas 12 y 27; Everton-Liverpool de 2024/25 en la 15) y con las tres últimas
+temporadas de todas las ligas.
+
+Cuando ESPN aún no ha fijado la hora de un partido, pone todos los de la jornada el mismo día a la misma
+hora; la web lo muestra como «día y hora por confirmar».
 
 ### Datos por partes
 
@@ -96,7 +117,8 @@ directo.html     partidos en directo (versión anterior)
 styles.css, app.js  estilos y lógica de directo.html (consulta ESPN al momento)
 update-data.cjs  descarga diaria de ESPN → data/
 data/            index.json (catálogo de competiciones y equipos), <competición>.json (partidos,
-                 clasificación y próximos partidos) y <competición>-players.json (jugadores)
+                 clasificación, próximos partidos y calendario de la temporada) y
+                 <competición>-players.json (jugadores)
 ```
 
 ## Datos diarios

@@ -1,6 +1,6 @@
 /* web.js — Golmetría con datos reales de ESPN.
-   Arriba se elige país y, en el abanico, la competición. Secciones: Comparar, Clasificación (Eliminatorias en las
-   copas), Equipos y Jugadores (rutas #comparar, #clasificacion, #equipo, #jugadores).
+   Arriba se elige país y, en el abanico, la competición. Secciones: Comparar, Clasificación (no en las copas),
+   Calendario, Equipos y Jugadores (rutas #comparar, #clasificacion, #calendario, #equipo, #jugadores).
    Lee data/index.json (catálogo) y, cuando hacen falta, data/<competición>.json y data/<competición>-players.json,
    que genera update-data.cjs cada día. */
 (() => {
@@ -133,6 +133,8 @@ function build(id, d, p) {
   L.tm = {};
   for (const m of L.ms) { (L.tm[m.h] ??= []).push(per(m, m.h)); (L.tm[m.a] ??= []).push(per(m, m.a)); }
   L.next = (d.next ?? []).filter(n => T[n.h] && T[n.a]).map(n => ({ ...n, dt: new Date(n.d) }));
+  // calendario completo de la temporada actual (jornadas o fases)
+  L.sched = d.cal && d.cal.s === d.season ? { st: d.cal.st, jx: d.cal.jx, fx: d.cal.fx.map(f => ({ ...f, dt: new Date(f.d) })) } : null;
   L.groups = (d.table ?? []).map(g => ({ name: String(g.name ?? '').trim(), rows: g.rows.filter(r => T[r[0]]).map(r => ({
     T: T[r[0]], pos: r[1], pj: r[2], v: r[3], e: r[4], d: r[5], gf: r[6], gc: r[7], pts: r[8], note: r[9], col: hexc(r[10]), ded: r[11] })) })).filter(g => g.rows.length);
   // jugadores: info [nombre, posición, dorsal, equipo] y líneas por partido
@@ -239,10 +241,10 @@ const POS = { POR: 'Portero', DEF: 'Defensa', MED: 'Centrocampista', DEL: 'Delan
 
 /* ---------- Estado ---------- */
 const KEY = 'golmetria-espn-v1';
-const S = { lg: 'esp.1', lc: {}, ab: {}, t: {}, cs: {}, rs: {}, n: 10, scope: 'all', venue: 'all', show: ['gf', 'ga', 'ct', 'cf', 'yf', 'sf', 'ff'], per: {}, open: null,
+const S = { lg: 'esp.1', lc: {}, ab: {}, t: {}, cs: {}, rs: {}, cj: {}, n: 10, scope: 'all', venue: 'all', show: ['gf', 'ga', 'ct', 'cf', 'yf', 'sf', 'ff'], per: {}, open: null,
   tn: 10, tv: 'all', tm: 'ct', ts: 'min', pn: 0, pt: '', pp: '', ps: 'g', plim: 30, pl: null, dk: 'sot', dx: null };
 try { const o = JSON.parse(localStorage.getItem(KEY) || '{}'); if (o && typeof o === 'object') Object.assign(S, o); } catch (e) { /* sin localStorage */ }
-for (const k of ['lc', 'ab', 't', 'cs', 'rs', 'per']) if (!S[k] || typeof S[k] !== 'object' || Array.isArray(S[k])) S[k] = {};
+for (const k of ['lc', 'ab', 't', 'cs', 'rs', 'cj', 'per']) if (!S[k] || typeof S[k] !== 'object' || Array.isArray(S[k])) S[k] = {};
 const save = () => { try { localStorage.setItem(KEY, JSON.stringify({ ...S, pl: null, open: null })); } catch (e) { /* nada */ } };
 S.open = null; S.pl = null;
 // parejas por defecto de las grandes ligas; en el resto, el próximo partido
@@ -277,6 +279,7 @@ function fix(L) {
 const ICON = {
   swap: '<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 8h15l-4-4M20 16H5l4 4"/></svg>',
   x: '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg>',
+  cmp: '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" aria-hidden="true"><path d="M5 20V11M12 20V4M19 20v-6"/></svg>',
 };
 const TT = id => T[id] ?? { id, n: '?', s: '?', ab: '?', c1: '#55625a', c2: '#ffffff', tx: '#fff', logo: '' };
 const badge = (t, s = 40) => `<span class="bdg" style="width:${s}px;height:${s}px;background:${t.c1};border-color:${t.c2};color:${t.tx};font-size:${Math.max(8, Math.round(s * (t.ab.length > 3 ? .25 : .32)))}px" aria-hidden="true">${esc(t.ab)}${t.logo ? `<img src="${esc(t.logo)}" alt="" loading="lazy" onload="this.classList.add('ok')" onerror="this.remove()">` : ''}</span>`;
@@ -300,6 +303,8 @@ const stxt = (L, y) => L.cal ? String(y) : `${y}/${String(y + 1).slice(2)}`;
 const ssl = m => C[m.comp]?.cal ? String(m.season) : `${m.season % 100}/${(m.season + 1) % 100}`;
 const fd = m => m.dt.toLocaleDateString('es-ES', isCur(m) ? { weekday: 'short', day: 'numeric', month: 'short' } : { day: 'numeric', month: 'short', year: '2-digit' });
 const fdt = d => `${d.toLocaleDateString('es-ES', { weekday: 'short', day: 'numeric', month: 'short' })} · ${d.toLocaleTimeString('es-ES', { hour: '2-digit', minute: '2-digit' })}`;
+// fecha de un próximo partido: si ESPN no ha confirmado la hora, el día tampoco es seguro
+const ndt = n => n.tv === 0 ? `hacia el ${n.dt.toLocaleDateString('es-ES', { day: 'numeric', month: 'short' })} · hora por confirmar` : fdt(n.dt);
 const cshort = m => C[m.comp]?.short ?? '';
 const dash = v => v == null ? '—' : v;
 const eyebrow = L => `<p class="eyebrow">${flag(L.country, 20)}<span>${esc(L.name)} · temporada ${stxt(L, L.season)}</span></p>`;
@@ -400,13 +405,13 @@ function nextStrip(L) {
   const [ca, cb] = S.ab[L.id];
   return `<p class="nxl">Próximos partidos · pulsa uno para compararlo</p><div class="nx" role="group" aria-label="Próximos partidos">${l.map(n => {
     const H = TT(n.h), A = TT(n.a);
-    return `<button type="button" class="nxi" data-nx="${esc(n.h)}|${esc(n.a)}" aria-pressed="${n.h === ca && n.a === cb}" aria-label="${esc(`${H.n} contra ${A.n}, ${fdt(n.dt)}`)}"><small>${esc(fdt(n.dt))}${n.r && L.type !== 'league' ? ' · ' + esc(roundName(n.r)) : ''}</small><span>${badge(H, 22)}${esc(H.ab)}<i>-</i>${esc(A.ab)}${badge(A, 22)}</span></button>`;
+    return `<button type="button" class="nxi" data-nx="${esc(n.h)}|${esc(n.a)}" aria-pressed="${n.h === ca && n.a === cb}" aria-label="${esc(`${H.n} contra ${A.n}, ${ndt(n)}`)}"><small>${esc(ndt(n))}${n.r && L.type !== 'league' ? ' · ' + esc(roundName(n.r)) : ''}</small><span>${badge(H, 22)}${esc(H.ab)}<i>-</i>${esc(A.ab)}${badge(A, 22)}</span></button>`;
   }).join('')}</div>`;
 }
 function nextCard(L, max = 10) {
   if (!L.next.length) return '';
   return `<article class="card"><div class="hd"><div><h2>Próximos partidos</h2><p class="mut">Pulsa «Comparar» para ver las estadísticas de los dos equipos.</p></div></div>
-  <ol class="ml nl">${L.next.slice(0, max).map(n => `<li><span class="d">${esc(fdt(n.dt).replace(' · ', ', '))}${n.r && L.type !== 'league' ? '<br>' + esc(roundName(n.r)) : ''}</span><span class="tn" style="flex-wrap:wrap;gap:4px 8px">${badge(TT(n.h), 22)}${esc(TT(n.h).n)} <span class="mut">-</span> ${esc(TT(n.a).n)} ${badge(TT(n.a), 22)}</span><button type="button" class="more sm" data-nxc="${esc(n.h)}|${esc(n.a)}">Comparar</button></li>`).join('')}</ol></article>`;
+  <ol class="ml nl">${L.next.slice(0, max).map(n => `<li><span class="d">${esc(ndt(n).replace(' · ', ', '))}${n.r && L.type !== 'league' ? '<br>' + esc(roundName(n.r)) : ''}</span><span class="tn" style="flex-wrap:wrap;gap:4px 8px">${badge(TT(n.h), 22)}${esc(TT(n.h).n)} <span class="mut">-</span> ${esc(TT(n.a).n)} ${badge(TT(n.a), 22)}</span><button type="button" class="more sm" data-nxc="${esc(n.h)}|${esc(n.a)}">Comparar</button></li>`).join('')}</ol></article>`;
 }
 
 /* ---------- Comparar ---------- */
@@ -487,7 +492,7 @@ function keyPlayers(L, A, B, sc) {
 
 /* ---------- Clasificación ---------- */
 function vTable(L) {
-  if (L.type === 'cup') return vRounds(L);
+  if (L.type === 'cup') return vCal(L);
   const gs = table(L), j = Math.max(0, ...gs.flatMap(g => g.rows.map(r => r.pj)));
   const zones = new Map(); let ded = false;
   const tbl = g => `${gs.length > 1 || GROUP[g.name.toLowerCase()] ? `<h2 style="margin-bottom:10px">${esc(GROUP[g.name.toLowerCase()] ?? g.name)}</h2>` : ''}<div class="scroll"><table class="tbl"><thead><tr><th class="pos">#</th><th class="l">Equipo</th><th>PJ</th><th>V</th><th>E</th><th>D</th><th>GF</th><th>GC</th><th>DG</th><th>Pts</th><th class="l">Últimos 5</th></tr></thead><tbody>
@@ -510,30 +515,145 @@ const roundCard = (L, open) => (g, i) => `<details class="card rd"${open && i < 
   return `<li><span class="d">${esc(m.dt.toLocaleDateString('es-ES', { day: 'numeric', month: 'short', year: '2-digit' }))}</span><span class="tie"><span class="tn${w === m.h ? ' w' : ''}"><button type="button" class="lk" data-team="${esc(m.h)}">${esc(H.n)}</button>${badge(H, 22)}</span><span class="sc">${m.ft[0]}-${m.ft[1]}</span><span class="tn${w === m.a ? ' w' : ''}">${badge(A, 22)}<button type="button" class="lk" data-team="${esc(m.a)}">${esc(A.n)}</button></span>${nt ? `<small class="mut">${esc(nt)}</small>` : ''}</span></li>`;
 }).join('')}</ol></details>`;
 
-// notas sobre los partidos que faltan en algunas copas
+/* ---------- Calendario ---------- */
+// Jornadas (ligas y fase liga europea) o rondas (copas y eliminatorias), con todos los partidos de la temporada.
+// ESPN no da el número de jornada: lo calcula update-data.cjs con las fechas (cada equipo juega una vez por jornada).
+const DAY = 864e5;
+const isTBD = id => !T[id] || /^TBD\b/i.test(T[id].n);
+const cap = t => t.charAt(0).toUpperCase() + t.slice(1);
+const dsh = d => d.toLocaleDateString('es-ES', { day: 'numeric', month: 'short' }).replace('.', '');
+const dlg2 = d => d.toLocaleDateString('es-ES', { weekday: 'long', day: 'numeric', month: 'long' });
+const hhmm = d => d.toLocaleTimeString('es-ES', { hour: '2-digit', minute: '2-digit' });
+const dspan = (a, b) => { const x = dsh(a), y = dsh(b); return x === y ? x : a.getMonth() === b.getMonth() ? `${a.getDate()}–${y}` : `${x} – ${y}`; };
+const ymdD = s => new Date(s + 'T12:00:00');
+const SHORT = { 'qualifying-round': 'Previa', 'preliminary-round': 'Preliminar', 'first-round': '1ª ronda', 'second-round': '2ª ronda', 'third-round': '3ª ronda',
+  'fourth-round': '4ª ronda', 'round-of-64': '1/32', 'round-of-32': '1/16', 'round-of-16': 'Octavos', quarterfinals: 'Cuartos', semifinals: 'Semis', final: 'Final', finals: 'Final',
+  'knockout-round-playoffs': 'Play-off', 'league-phase': 'Fase liga', 'group-stage': 'Grupos' };
+const monday = d => { const x = new Date(d); x.setHours(12, 0, 0, 0); x.setDate(x.getDate() - (x.getDay() + 6) % 7); return x; };
+function calGroups(L) {
+  const K = L.sched; if (!K) return [];
+  const gs = [], by = new Map();
+  const add = (key, o) => { if (!by.has(key)) { const g = { key, fx: [], ...o }; by.set(key, g); gs.push(g); } return by.get(key); };
+  const js = [...new Set(K.fx.filter(f => f.j).map(f => f.j))].sort((a, b) => a - b);
+  for (const j of js) add('j' + j, { label: `Jornada ${j}`, short: L.type === 'europe' ? `J${j}` : String(j), kind: 'j' });
+  const free = [];
+  for (const f of K.fx) {
+    if (f.j) by.get('j' + f.j).fx.push(f);
+    else if (f.k) free.push(f);
+    else if (L.type === 'league' && K.jx !== 'ok') { const m = monday(f.dt); add('w' + m.getTime(), { label: `Semana del ${dsh(m)}`, short: dsh(m), kind: 'w' }).fx.push(f); }
+    else add('u', { label: 'Sin jornada asignada', short: '?', kind: 'u' }).fx.push(f);
+  }
+  for (const x of K.st ?? []) if (!(x.k === 'league-phase' && js.length)) add('k' + x.k, { label: roundName(x.k), short: SHORT[x.k] ?? roundName(x.k), kind: 'k', s: x });
+  for (const f of free) add('k' + f.k, { label: roundName(f.k), short: SHORT[f.k] ?? roundName(f.k), kind: 'k' }).fx.push(f);
+  const u = by.get('u'); if (u) { gs.splice(gs.indexOf(u), 1); gs.push(u); }
+  const now = Date.now();
+  for (const g of gs) {
+    g.fx.sort((a, b) => a.dt - b.dt || (a.i < b.i ? -1 : 1));
+    g.med = g.fx.length ? g.fx[Math.floor(g.fx.length / 2)].dt : null;
+    // en una jornada, los partidos a más de 4 días de su fecha central se jugaron (o jugarán) fuera de ella
+    g.core = g.kind === 'j' ? g.fx.filter(f => Math.abs(f.dt - g.med) <= 4 * DAY) : g.fx;
+    const cc = g.core.filter(f => f.tv !== 0);
+    g.when = cc.length ? dspan(cc[0].dt, cc.at(-1).dt) : g.core.length ? `hacia el ${dsh(g.core[0].dt)}`
+      : g.s?.f ? (g.s.f === g.s.t ? dsh(ymdD(g.s.f)) : dspan(ymdD(g.s.f), ymdD(g.s.t))) : 'fecha por confirmar';
+    g.played = g.fx.filter(f => f.g).length;
+    g.done = !!g.fx.length && g.fx.every(f => f.g || f.x);
+    // sin terminar: le quedan partidos por jugar en su fecha (o es una ronda sin publicar que aún no ha pasado)
+    g.open = g.fx.length ? g.core.some(f => !f.g && !f.x) : !g.s || Date.parse(g.s.e) > now;
+  }
+  return gs;
+}
+// ida y vuelta: resultado de la ida y global, desde el punto de vista del partido de vuelta
+function legNote(g, f) {
+  if (g.kind !== 'k') return '';
+  const o = g.fx.find(x => x !== f && x.h === f.a && x.a === f.h); if (!o) return '';
+  if (o.dt > f.dt) return 'ida';
+  if (!o.g) return 'vuelta';
+  return f.g ? `ida ${o.g[1]}-${o.g[0]} · global ${f.g[0] + o.g[1]}-${f.g[1] + o.g[0]}` : `vuelta · ida ${o.g[1]}-${o.g[0]}`;
+}
+const XST = { pp: 'Aplazado', ab: 'Suspendido', su: 'Suspendido', cn: 'Cancelado', in: 'En juego' };
+function fxRow(L, g, f, tbc) {
+  const H = TT(f.h), A = TT(f.a), th = isTBD(f.h), ta = isTBD(f.a);
+  const inC = id => L.teams.some(t => t.id === id) || !!L.tm[id];
+  // nombre largo y corto (el corto, en el móvil)
+  const nm = (id, t, tb) => tb ? '<span class="tbd">Por decidir</span>'
+    : inC(id) ? `<button type="button" class="lk nm" data-team="${esc(id)}" aria-label="${esc(t.n)}"><span class="nl">${esc(t.n)}</span><span class="ns">${esc(t.s)}</span></button>`
+    : `<span class="nm" title="${esc(t.n)}"><span class="nl">${esc(t.n)}</span><span class="ns">${esc(t.s)}</span></span>`;
+  const w = f.g ? (f.p ? (f.p[0] > f.p[1] ? 'h' : 'a') : f.g[0] > f.g[1] ? 'h' : f.g[0] < f.g[1] ? 'a' : '') : '';
+  const moved = g.kind === 'j' && Math.abs(f.dt - g.med) > 4 * DAY ? (f.dt < g.med ? 'adelantado' : 'aplazado') : '';
+  const note = [f.x === 'et' ? 'tras prórroga' : '', f.p ? `penaltis ${f.p[0]}-${f.p[1]}` : '', legNote(g, f)].filter(Boolean).join(' · ');
+  const act = !f.g && !f.x && !th && !ta && inC(f.h) && inC(f.a) ? `<button type="button" class="more sm" data-nxc="${esc(f.h)}|${esc(f.a)}" aria-label="${esc(`Comparar ${H.n} y ${A.n}`)}">${ICON.cmp}<span class="ct">Comparar</span></button>` : '';
+  return `<li class="fx"><span class="t">${tbc ? '<span title="Hora por confirmar">—</span>' : hhmm(f.dt)}${moved ? `<span class="tag">${moved}</span>` : ''}</span>
+   <span class="tm h${w === 'h' ? ' w' : ''}">${nm(f.h, H, th)}${th ? '' : badge(H, 22)}</span>
+   ${f.g ? `<b class="sc">${f.g[0]}-${f.g[1]}</b>` : `<span class="sc pend">${XST[f.x] ? `<span class="xst">${XST[f.x]}</span>` : '-'}</span>`}
+   <span class="tm a${w === 'a' ? ' w' : ''}">${ta ? '' : badge(A, 22)}${nm(f.a, A, ta)}</span>
+   <span class="act">${act}</span>${note ? `<small class="fxn">${esc(note)}</small>` : ''}</li>`;
+}
+function calBody(L, g) {
+  const n = g.fx.filter(f => f.x !== 'cn').length;
+  const sub = !g.fx.length ? g.when : `${g.when} · ${g.played === n ? `${plural(n, 'partido')} jugados` : g.played ? `${g.played} de ${n} partidos jugados` : plural(n, 'partido')}`;
+  let h = `<div class="hd"><div><h2>${esc(g.label)}</h2><p class="mut">${esc(sub)}</p></div></div>`;
+  if (!g.fx.length) {
+    const when = g.s?.f ? (g.s.f === g.s.t ? ` ESPN la sitúa el ${dlg2(ymdD(g.s.f))}.` : ` ESPN la sitúa entre el ${dsh(ymdD(g.s.f))} y el ${dsh(ymdD(g.s.t))}.`) : '';
+    return h + `<p class="empty">Equipos por decidir: ESPN aún no ha publicado los partidos de esta ronda.${when} El calendario se actualiza solo cada día.</p>`;
+  }
+  const days = new Map(), tbc = [];
+  for (const f of g.fx) { if (f.tv === 0) { tbc.push(f); continue; } const k = f.dt.toDateString(); if (!days.has(k)) days.set(k, []); days.get(k).push(f); }
+  for (const l of days.values()) h += `<h3 class="fxd">${esc(cap(dlg2(l[0].dt)))}</h3><ol class="fxl">${l.map(f => fxRow(L, g, f)).join('')}</ol>`;
+  if (tbc.length) h += `<h3 class="fxd">Día y hora por confirmar</h3><p class="mut tbcn">ESPN aún no ha fijado el día ni la hora${tbc.length > 1 ? ' de estos partidos' : ''}; los sitúa en torno al ${esc(dlg2(tbc[0].dt))}.</p><ol class="fxl">${tbc.map(f => fxRow(L, g, f, true)).join('')}</ol>`;
+  return h;
+}
 const RNOTE = {
-  'esp.copa_del_rey': 'Solo aparecen los partidos con algún equipo de LaLiga: en los partidos entre equipos de categorías inferiores, ESPN no tiene todos los datos.',
+  'esp.copa_del_rey': 'Aparecen todos los partidos de la Copa; las estadísticas de la web solo usan los que juega algún equipo de LaLiga (en los demás, ESPN no tiene todos los datos).',
   'esp.super_cup': 'ESPN no da córners, faltas ni tiros por partes de la Supercopa. Al comparar, por defecto se usan también los partidos de LaLiga, Copa y competiciones europeas, que sí los tienen.',
-  'ita.coppa_italia': 'La ronda previa entre equipos de Serie C no aparece porque ESPN no tiene sus estadísticas.',
+  'ita.coppa_italia': 'Las estadísticas de la web no incluyen la ronda previa entre equipos de Serie C, porque ESPN no tiene sus datos.',
 };
-function vRounds(L) {
-  const seasons = [...new Set(L.ms.map(m => m.season))].sort((a, b) => b - a);
-  if (!seasons.includes(L.season) && L.next.length) seasons.unshift(L.season);
-  let y = S.rs[L.id];
-  if (!seasons.includes(y)) y = L.cur.length || L.next.length ? L.season : seasons[0];
-  const rr = y == null ? [] : rounds(L, y);
-  app.innerHTML = `<section class="green"><div class="wrap">${eyebrow(L)}<h1>Eliminatorias</h1><p>${y != null ? `Edición ${stxt(L, y)} · ` : ''}resultado final de cada partido, con prórroga y penaltis</p>
-   ${seasons.length > 1 ? `<div class="ctrls" style="margin-bottom:0">${seg(L.id, seasons.slice(0, 6).map(s => [s, stxt(L, s)]), y, 'Edición', 'rs')}</div>` : ''}</div></section>
-  <section class="wrap sec">${y === L.season ? nextCard(L) : ''}
-   ${rr.length ? rr.map(roundCard(L, true)).join('') : '<p class="empty">Todavía no se ha jugado ningún partido de esta edición.</p>'}
-   <p class="mut" style="font-size:14px;margin:0">En negrita, el equipo que ganó el partido.${RNOTE[L.id] ? ' ' + RNOTE[L.id] : ''}</p></section>`;
+let CALG = null; // jornadas o rondas de la vista actual (para los botones anterior y siguiente)
+function vCal(L) {
+  const cup = L.type === 'cup';
+  const seasons = cup ? [...new Set([L.season, ...L.ms.map(m => m.season)])].sort((a, b) => b - a) : [L.season];
+  const y = seasons.includes(S.rs[L.id]) ? S.rs[L.id] : L.season;
+  const edSeg = seasons.length > 1 ? `<div class="ctrls" style="margin:14px 0 0">${seg(L.id, seasons.slice(0, 6).map(x => [x, stxt(L, x)]), y, 'Edición', 'rs')}</div>` : '';
+  const head = (sub, extra = '') => `<section class="green"><div class="wrap">${eyebrow(L)}<h1>Calendario</h1><p>${sub}</p>${edSeg}${extra}</div></section>`;
+  CALG = null;
+  if (y !== L.season) { // ediciones anteriores de una copa: resultados por ronda
+    const rr = rounds(L, y);
+    app.innerHTML = head(`Edición ${stxt(L, y)} · resultado final de cada partido`) + `<section class="wrap sec">${rr.length ? rr.map(roundCard(L, true)).join('') : '<p class="empty">No hay partidos guardados de esta edición.</p>'}
+     <p class="mut fnote">En negrita, el equipo que ganó el partido. De las ediciones anteriores solo se guardan los partidos con estadísticas.</p></section>`;
+    return;
+  }
+  const gs = calGroups(L);
+  if (!gs.length) { app.innerHTML = head(`Temporada ${stxt(L, L.season)}`) + '<section class="wrap sec"><p class="empty">ESPN aún no ha publicado el calendario de esta temporada.</p></section>'; return; }
+  const nx = gs.find(g => g.open) ?? gs.at(-1);
+  const g = gs.find(x => x.key === S.cj[L.id]) ?? nx, i = gs.indexOf(g);
+  CALG = { id: L.id, keys: gs.map(x => x.key), next: nx.key };
+  const all = L.sched.fx.filter(f => f.x !== 'cn'), pl = all.filter(f => f.g).length;
+  const isJ = x => x.kind === 'j' || x.kind === 'w', word = x => isJ(x) ? (x.kind === 'w' ? 'semana' : 'jornada') : 'ronda';
+  const nj = gs.filter(x => x.kind === 'j').length;
+  const sub = `Temporada ${stxt(L, L.season)}${nj && L.type === 'league' ? ` · ${nj} jornadas` : ''} · ${pl} de ${plural(all.length, 'partido')} jugados`;
+  const arrow = d => `<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="${d}"/></svg>`;
+  const nowTxt = g.played && !g.done ? `${cap(word(g))} en curso` : `Próxima ${word(g)}`;
+  const bar = `<div class="jbar">
+    <div class="jnav"><button type="button" data-cj="-1" aria-label="${cap(word(gs[Math.max(0, i - 1)]))} anterior"${i ? '' : ' disabled'}>${arrow('M15 5l-7 7 7 7')}</button>
+     <div class="jcur" aria-live="polite"><b>${esc(g.label)}</b><small>${esc(g.when)}</small></div>
+     <button type="button" data-cj="+1" aria-label="${cap(word(gs[Math.min(gs.length - 1, i + 1)]))} siguiente"${i < gs.length - 1 ? '' : ' disabled'}>${arrow('M9 5l7 7-7 7')}</button></div>
+    ${g === nx ? `<span class="jnow">${nowTxt}</span>` : `<button type="button" class="jgo" data-cj="${esc(nx.key)}">Ir a la próxima ${word(nx)}</button>`}
+   </div>
+   <div class="jfan" role="group" aria-label="Elige ${gs.every(isJ) ? 'jornada' : 'jornada o ronda'}">${gs.map(x => `<button type="button" data-cj="${esc(x.key)}" aria-pressed="${x === g}" class="${x.done ? 'done' : ''}${x === nx ? ' nxt' : ''}" title="${esc(`${x.label} · ${x.when}`)}" aria-label="${esc(`${x.label}, ${x.when}${x === nx ? ', la próxima' : ''}`)}">${esc(x.short)}</button>`).join('')}</div>`;
+  const notes = [];
+  if (gs.some(x => x.kind === 'j')) notes.push('ESPN no publica el número de jornada: Golmetría lo calcula con las fechas de los partidos (cada equipo juega una vez por jornada). Los partidos aplazados o adelantados aparecen en su jornada con su fecha real.');
+  if (gs.some(x => x.kind === 'w')) notes.push('Con las fechas de ESPN no se pueden calcular las jornadas con seguridad, así que los partidos se agrupan por semanas.');
+  if (gs.some(x => x.kind === 'k')) notes.push('Las rondas se rellenan solas a medida que se clasifican los equipos y ESPN publica los cruces.');
+  if (RNOTE[L.id]) notes.push(RNOTE[L.id]);
+  app.innerHTML = head(sub, bar) + `<section class="wrap sec"><article class="card">${calBody(L, g)}</article><p class="mut fnote">${notes.map(esc).join(' ')}</p></section>`;
+  const fan = app.querySelector('.jfan'), b = fan?.querySelector('[aria-pressed=true]');
+  if (b) fan.scrollLeft = b.offsetLeft - fan.clientWidth / 2 + b.offsetWidth / 2;
 }
 
 /* ---------- Equipo ---------- */
 function cupLine(L, c) {
   const nx = L.next.find(n => n.h === c || n.a === c), last = (L.tm[c] ?? []).find(x => isCur(x.m)), p = [];
   if (last) { const O = TT(last.opp), m = last.m; p.push(`${roundName(m.r)}: ${last.home ? `${m.ft[0]}-${m.ft[1]}` : `${m.ft[1]}-${m.ft[0]}`} contra ${O.n}${m.pen ? ` (penaltis ${last.home ? m.pen.join('-') : [...m.pen].reverse().join('-')})` : m.et ? ' (prórroga)' : ''}`); }
-  if (nx) p.push(`próximo partido: ${roundName(nx.r)}, ${fdt(nx.dt)}`);
+  if (nx) p.push(`próximo partido: ${roundName(nx.r)}, ${ndt(nx)}`);
   return p.join(' · ') || 'Sin partidos en esta edición';
 }
 function vTeam(L) {
@@ -649,8 +769,8 @@ function renderSel() {
 }
 
 /* ---------- Render y eventos ---------- */
-const VIEWS = { comparar: vCompare, clasificacion: vTable, equipo: vTeam, jugadores: vPlayers };
-const view = () => { const h = location.hash.slice(1); return VIEWS[h] ? h : 'comparar'; };
+const VIEWS = { comparar: vCompare, clasificacion: vTable, calendario: vCal, equipo: vTeam, jugadores: vPlayers };
+const view = () => { const h = location.hash.slice(1); return !VIEWS[h] ? 'comparar' : h === 'clasificacion' && COMP[S.lg]?.type === 'cup' ? 'calendario' : h; };
 const sig = el => {
   if (!el || el === D.body || !app.contains(el)) return null;
   if (el.id) return '#' + el.id;
@@ -673,7 +793,7 @@ function render() {
   renderSel();
   const v = view();
   $$('#views a[href^="#"]').forEach(a => a.setAttribute('aria-current', a.getAttribute('href') === '#' + v ? 'page' : 'false'));
-  const ct = $('#views a[href="#clasificacion"]'); if (ct) ct.textContent = COMP[S.lg]?.type === 'cup' ? 'Eliminatorias' : 'Clasificación';
+  const ct = $('#views a[href="#clasificacion"]'); if (ct) ct.hidden = COMP[S.lg]?.type === 'cup'; // las copas no tienen clasificación
   if (!IDX) { app.innerHTML = idxErr ? errBox(idxErr) : loadingBox(); return; }
   const id = S.lg, L = C[id];
   if (!L) {
@@ -715,6 +835,14 @@ D.addEventListener('click', e => {
   if (d.nxc) { S.ab[S.lg] = d.nxc.split('|'); S.open = null; save(); if (location.hash === '#comparar' || !location.hash) render(); else location.hash = 'comparar'; scrollTo(0, 0); return; }
   if (d.cs) { S.cs[d.cs] = d.v; S.open = null; go(); return; }
   if (d.rs) { S.rs[d.rs] = +d.v; go(); return; }
+  if (d.cj) {
+    const G = CALG; if (!G || G.id !== S.lg) return;
+    const i = G.keys.indexOf(S.cj[S.lg] ?? G.next), k = d.cj === '-1' ? G.keys[Math.max(0, (i < 0 ? G.keys.indexOf(G.next) : i) - 1)]
+      : d.cj === '+1' ? G.keys[Math.min(G.keys.length - 1, (i < 0 ? G.keys.indexOf(G.next) : i) + 1)] : d.cj;
+    // la próxima jornada no se guarda: así, otro día se abre la que toque
+    if (k === G.next) delete S.cj[S.lg]; else S.cj[S.lg] = k;
+    go(); if (d.cj === '-1' || d.cj === '+1') $(`[data-cj="${d.cj}"]`)?.focus(); return;
+  }
   if ('retry' in d) { for (const k in FAILED) delete FAILED[k]; if (idxErr) { location.reload(); return; } render(); return; }
   if (d.k) { S[d.k] = num(d.v); if (d.k === 'pn' || d.k === 'pp') S.plim = 30; go(); return; }
   if (d.per) { S.per[d.per] = d.v; if (S.open && d.per === S.open.c + S.open.k) S.open = null; go(); return; }

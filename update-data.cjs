@@ -3,7 +3,8 @@
 // Por cada competición de COMPS genera:
 //   data/<id>.json          partidos jugados (temporada actual y anteriores): marcador, córners, faltas,
 //                           tiros, tiros a puerta, posesión, goles y tarjetas con su minuto, ronda;
-//                           clasificación oficial de ESPN y próximos partidos
+//                           clasificación oficial de ESPN, próximos partidos y calendario completo de la
+//                           temporada actual (cal) con jornadas o fases
 //   data/<id>-players.json  estadísticas de cada jugador en cada partido de la temporada actual
 //                           (con minutos jugados y posición según la plantilla de ESPN)
 // y además data/index.json: catálogo de competiciones y equipos (en qué competiciones juega cada uno).
@@ -104,6 +105,9 @@ function half(clock) {
   return v <= 45 ? 1 : v <= 90 ? 2 : 3;
 }
 const cleanMin = c => String(c ?? '').replace(/'/g, '').trim();
+
+// equipo aún por decidir en una eliminatoria ("TBD Home", "TBD Away")
+const isTBD = t => !t || /^TBD\b/i.test(t.n ?? '') || t.a === 'TBD';
 
 function teamInfo(t) {
   return {
@@ -273,6 +277,161 @@ function leagueTeams(lg) {
   return { by, season: d.season };
 }
 
+// Jornadas a partir de las fechas: ESPN no da el número de jornada, así que se calcula.
+// En una liga cada equipo juega una vez por jornada. fx: [{id, t (ms), h, a}] de la temporada entera.
+// Devuelve { j: Map id -> jornada, loose, unknown } o { err } si el resultado no cuadra (entonces no se numera).
+// Comprobado con aplazamientos reales: Valencia-Real Madrid 24/25 (jornada 12, jugado el 3-1-2025),
+// Barcelona-Osasuna 24/25 (jornada 27, jugado el 27-3-2025), Everton-Liverpool 24/25 (jornada 15).
+function matchdays(fx, rounds) {
+  const teams = [...new Set(fx.flatMap(f => [f.h, f.a]))], N = teams.length, per = N / 2;
+  if (N % 2 || fx.length !== rounds * per) return { err: `partidos ${fx.length} ≠ ${rounds}×${per}` };
+  const byTeam = new Map(teams.map(t => [t, []]));
+  for (const f of fx) { byTeam.get(f.h).push(f); byTeam.get(f.a).push(f); }
+  for (const l of byTeam.values()) { if (l.length !== rounds) return { err: 'un equipo no tiene todos los partidos' }; l.sort((x, y) => x.t - y.t); }
+  // 1) fecha central de cada jornada: mediana del k-ésimo partido de cada equipo
+  //    (el centro es el de la ventana de 3 días con más partidos k-ésimos, no la media: si media jornada
+  //    se aplaza, la media se iría a otra fecha)
+  const DAY = 864e5, med = a => { a = [...a].sort((x, y) => x - y); return a[Math.floor(a.length / 2)]; };
+  const dense = a => { a = [...a].sort((x, y) => x - y); let bi = 0, bn = 0; for (let i = 0, j = 0; i < a.length; i++) { while (a[i] - a[j] > 3 * DAY) j++; if (i - j + 1 > bn) { bn = i - j + 1; bi = j; } } return med(a.slice(bi, bi + bn)); };
+  let ctr = Array.from({ length: rounds }, (_, k) => dense(teams.map(t => byTeam.get(t)[k].t)));
+  // 2) cada partido a la jornada más cercana si está claramente en su ventana (dos pasadas: la segunda
+  //    con los centros recalculados con los partidos ya colocados)
+  const near = f => { let b = 0; for (let k = 1; k < rounds; k++) if (Math.abs(f.t - ctr[k]) < Math.abs(f.t - ctr[b])) b = k; return b; };
+  let R, loose;
+  for (let pass = 0; pass < 2; pass++) {
+    for (let k = 1; k < rounds; k++) if (ctr[k] <= ctr[k - 1]) return { err: 'fechas centrales desordenadas' };
+    R = Array.from({ length: rounds }, () => []); loose = [];
+    for (const f of fx) { const k = near(f); if (Math.abs(f.t - ctr[k]) <= 3.5 * DAY) R[k].push(f); else loose.push(f); }
+    if (pass === 0) ctr = R.map((l, k) => l.length >= per / 2 ? dense(l.map(f => f.t)) : ctr[k]);
+  }
+  // equipos repetidos en una jornada: se queda el partido más cercano a la fecha central
+  for (let k = 0; k < rounds; k++) {
+    const seen = new Map();
+    for (const f of [...R[k]].sort((x, y) => Math.abs(x.t - ctr[k]) - Math.abs(y.t - ctr[k]))) {
+      if (seen.has(f.h) || seen.has(f.a)) { R[k].splice(R[k].indexOf(f), 1); loose.push(f); }
+      else { seen.set(f.h, f); seen.set(f.a, f); }
+    }
+  }
+  // 3) partidos sueltos: búsqueda exacta (cada uno en una jornada a la que le falten sus dos equipos)
+  const has = R.map(l => new Set(l.flatMap(f => [f.h, f.a])));
+  const cand = loose.map(f => [...Array(rounds).keys()].filter(k => !has[k].has(f.h) && !has[k].has(f.a)));
+  const order = [...loose.keys()].sort((x, y) => cand[x].length - cand[y].length);
+  const MAXS = 500, sols = [], pick = new Array(loose.length);
+  (function go(i) {
+    if (sols.length >= MAXS) return;
+    if (i === order.length) { sols.push([...pick]); return; }
+    const x = order[i], f = loose[x];
+    for (const k of cand[x]) {
+      if (has[k].has(f.h) || has[k].has(f.a)) continue;
+      has[k].add(f.h).add(f.a); pick[x] = k; go(i + 1); has[k].delete(f.h); has[k].delete(f.a);
+    }
+  })(0);
+  if (!sols.length) return { err: `sin solución (${loose.length} partidos sueltos)` };
+  // Desempate por vueltas: si en esta liga cada pareja se enfrenta una vez en cada mitad de la temporada
+  // (se comprueba con los partidos ya colocados), se descartan las soluciones que no lo cumplen.
+  if (sols.length > 1 && rounds % 2 === 0) {
+    const half = rounds / 2, key = f => f.h < f.a ? f.h + '|' + f.a : f.a + '|' + f.h;
+    const fixed = new Map(); R.forEach((l, k) => l.forEach(f => fixed.set(f.id, k)));
+    const pairs = new Map(); for (const f of fx) (pairs.get(key(f)) ?? pairs.set(key(f), []).get(key(f))).push(f);
+    const both = [...pairs.values()].filter(p => p.length === 2 && p.every(f => fixed.has(f.id)));
+    const okFix = both.length >= pairs.size * 0.8 && both.every(([x, y]) => (fixed.get(x.id) < half) !== (fixed.get(y.id) < half));
+    if (okFix) {
+      const okSol = z => { const r = new Map(fixed); loose.forEach((f, x) => r.set(f.id, z[x])); return [...pairs.values()].every(p => p.length !== 2 || (r.get(p[0].id) < half) !== (r.get(p[1].id) < half)); };
+      const keep = sols.filter(okSol);
+      if (keep.length && sols.length < MAXS) sols.splice(0, sols.length, ...keep);
+    }
+  }
+  // Desempate por cercanía: si una solución deja los partidos sueltos claramente más cerca de las fechas
+  // de sus jornadas (al menos 7 días en total), se usa esa.
+  if (sols.length > 1 && sols.length < MAXS) {
+    const cost = z => loose.reduce((a, f, x) => a + Math.abs(f.t - ctr[z[x]]), 0);
+    const c = sols.map(cost), best = c.indexOf(Math.min(...c));
+    if (c.every((v, i) => i === best || v - c[best] >= 7 * DAY)) sols.splice(0, sols.length, sols[best]);
+  }
+  const j = new Map();
+  R.forEach((l, k) => l.forEach(f => j.set(f.id, k + 1)));
+  if (sols.length === 1) loose.forEach((f, x) => j.set(f.id, sols[0][x] + 1));
+  else { // varias soluciones: solo se numeran los partidos que van a la misma jornada en todas
+    let un = 0;
+    loose.forEach((f, x) => { if (sols.length < MAXS && sols.every(z => z[x] === sols[0][x])) j.set(f.id, sols[0][x] + 1); else un++; });
+    return { j, loose: loose.length, unknown: un, ctr };
+  }
+  // 4) comprobación final
+  const cnt = Array(rounds).fill(0), seen = Array.from({ length: rounds }, () => new Set());
+  for (const f of fx) { const k = j.get(f.id) - 1; cnt[k]++; if (seen[k].has(f.h) || seen[k].has(f.a)) return { err: 'equipo repetido' }; seen[k].add(f.h).add(f.a); }
+  if (cnt.some(c => c !== per)) return { err: 'jornada incompleta' };
+  return { j, loose: loose.length, unknown: 0, ctr };
+}
+
+/* ---------- Calendario de la temporada ---------- */
+// Partido del calendario (jugado o pendiente), en formato compacto:
+// i id, d fecha, h/a equipos, g goles, p penaltis, x estado especial, k fase o ronda, j jornada, tv 0 = hora sin confirmar
+function fixtureOf(e, type) {
+  const c = e.competitions?.[0], st = c?.status?.type ?? {};
+  const H = c?.competitors?.find(x => x.homeAway === 'home'), A = c?.competitors?.find(x => x.homeAway === 'away');
+  if (!H?.team?.id || !A?.team?.id) return null;
+  const f = { i: String(e.id), d: e.date, h: String(H.team.id), a: String(A.team.id) };
+  const name = st.name ?? '';
+  if (st.completed) {
+    f.g = [+H.score || 0, +A.score || 0];
+    if (H.shootoutScore != null && A.shootoutScore != null) { f.p = [+H.shootoutScore, +A.shootoutScore]; f.x = 'pen'; }
+    else if (/AET/.test(name) || (c.status?.period ?? 0) > 2) f.x = 'et';
+  } else if (/POSTPONED/.test(name)) f.x = 'pp';
+  else if (/CANCEL/.test(name)) f.x = 'cn';
+  else if (/ABANDON/.test(name)) f.x = 'ab';
+  else if (/SUSPEND/.test(name)) f.x = 'su';
+  else if (st.state === 'in') f.x = 'in';
+  if (c.timeValid === false) f.tv = 0;
+  const r = roundOf(e, type);
+  if (r) f.k = r;
+  return f;
+}
+
+// Fases de copas y competiciones europeas según el calendario de ESPN: [{k, b, e, f, t}]
+// k nombre (como las rondas de los partidos), b/e intervalo de ESPN, f/t fechas que da ESPN para la fase
+// ("Feb 15-Mar 7"); si son más de 45 días es un hueco genérico y no se guardan.
+const MON = { Jan: 0, Feb: 1, Mar: 2, Apr: 3, May: 4, Jun: 5, Jul: 6, Aug: 7, Sep: 8, Oct: 9, Nov: 10, Dec: 11 };
+function stagesOf(sb) {
+  const entries = sb?.leagues?.[0]?.calendar?.[0]?.entries;
+  if (!Array.isArray(entries) || !entries.length) return null;
+  return entries.map(x => {
+    const o = { k: String(x.label ?? '').toLowerCase().replace(/^rd of/, 'round of').trim().replace(/\s+/g, '-'), b: x.startDate, e: x.endDate };
+    const m = /^([A-Z][a-z]{2}) (\d{1,2})(?:-(?:([A-Z][a-z]{2}) )?(\d{1,2}))?$/.exec(String(x.detail ?? '').trim());
+    const b = Date.parse(x.startDate);
+    if (m && MON[m[1]] != null && b) {
+      const at = (mo, d) => { let y = new Date(b).getUTCFullYear(), t = Date.UTC(y, mo, d); if (t < b - 31 * 864e5) t = Date.UTC(y + 1, mo, d); return t; };
+      const f = at(MON[m[1]], +m[2]), t = m[4] ? at(m[3] ? MON[m[3]] : MON[m[1]], +m[4]) : f;
+      if (t >= f && t - f <= 45 * 864e5) { o.f = new Date(f).toISOString().slice(0, 10); o.t = new Date(t).toISOString().slice(0, 10); }
+    }
+    return o;
+  });
+}
+
+// Calendario completo de la temporada actual con jornadas (ligas y fase liga europea) o fases (copas)
+function buildCal(id, type, season, fxMap, st) {
+  const fx = [...fxMap.values()].sort((a, b) => a.d.localeCompare(b.d) || a.i.localeCompare(b.i));
+  for (const f of fx) delete f.j;
+  if (st) for (const f of fx) { // fase de cada partido: por su nombre o, si no coincide, por su fecha
+    if (f.k && st.some(x => x.k === f.k)) continue;
+    const t = Date.parse(f.d), x = st.find(x => Date.parse(x.b) <= t && t < Date.parse(x.e));
+    if (x) f.k = x.k;
+  }
+  // jornadas: liga regular (sin play-offs) o fase liga de las competiciones europeas
+  const reg = fx.filter(f => f.x !== 'cn' && (type === 'europe' ? f.k === 'league-phase' : type === 'league' && !f.k));
+  let jx = null;
+  if (reg.length) {
+    const N = new Set(reg.flatMap(f => [f.h, f.a])).size, rounds = reg.length * 2 / N;
+    const res = Number.isInteger(rounds) ? matchdays(reg.map(f => ({ id: f.i, t: Date.parse(f.d), h: f.h, a: f.a })), rounds) : { err: 'número de partidos irregular' };
+    if (res.err) { jx = res.err; console.error(`  ${id}: no se pueden calcular las jornadas (${res.err}); el calendario se agrupa por semanas`); }
+    else {
+      jx = 'ok';
+      for (const f of reg) { const j = res.j.get(f.i); if (j) f.j = j; }
+      if (res.unknown) console.error(`  ${id}: ${res.unknown} partidos sin jornada segura`);
+    }
+  }
+  return { s: season, st: st ?? null, jx, fx };
+}
+
 async function updateComp([id, name, short, country, type, past, lg]) {
   const t0 = Date.now(), r0 = requests;
   const prev = read(`${id}.json`) ?? {};
@@ -288,9 +447,12 @@ async function updateComp([id, name, short, country, type, past, lg]) {
   const first = season - past, nowY = new Date().getUTCFullYear();
   const now = Date.now(), until = now + NEXT_DAYS * 864e5;
   const cur = new Set(), next = [];
+  // calendario: se parte del guardado (los años cerrados no se vuelven a pedir) si es de esta temporada
+  const sameCal = prev.cal?.s === season;
+  const calFx = new Map(sameCal ? prev.cal.fx.map(f => [f.i, f]) : []);
 
   for (let y = first; y <= Math.max(season + 1, nowY); y++) {
-    if (years.has(y)) continue;
+    if (years.has(y) && (sameCal || y < season)) continue;
     const sb = await get(`${BASE}/${id}/scoreboard?dates=${y}&limit=1000`);
     if (!sb) continue;
     for (const e of sb.events ?? []) {
@@ -298,6 +460,7 @@ async function updateComp([id, name, short, country, type, past, lg]) {
       if (sy == null || sy < first) continue;
       const comp = e.competitions?.[0];
       if (sy === season) for (const x of comp?.competitors ?? []) { cur.add(String(x.team.id)); if (!teams[x.team.id]) teams[x.team.id] = teamInfo(x.team); }
+      if (sy === season) { const f = fixtureOf(e, type); if (f) calFx.set(f.i, f); else calFx.delete(String(e.id)); }
       if (isDone(e)) {
         const old = have.get(String(e.id));
         if (old && !fresh) { const r = roundOf(e, type); if (r && !old.r) old.r = r; continue; }
@@ -312,6 +475,7 @@ async function updateComp([id, name, short, country, type, past, lg]) {
         const H = comp.competitors?.find(x => x.homeAway === 'home'), A = comp.competitors?.find(x => x.homeAway === 'away');
         if (H && A && t >= now - 3 * 3600e3 && t <= until) {
           const n = { id: String(e.id), d: e.date, h: String(H.team.id), a: String(A.team.id) };
+          if (comp.timeValid === false) n.tv = 0; // ESPN aún no ha fijado día y hora: la fecha es aproximada
           const r = roundOf(e, type); if (r) n.r = r;
           next.push(n);
         }
@@ -329,7 +493,7 @@ async function updateComp([id, name, short, country, type, past, lg]) {
   const rel = (m, s) => !LT || inLg(s, m.h) || inLg(s, m.a);
   const all = [...have.values()].filter(m => m.s >= first && rel(m, m.s));
   if (LT) { const out = [...have.values()].filter(m => m.s >= first).length - all.length; if (out) console.error(`  ${id}: ${out} partidos sin equipos de ${lg} no se guardan`); }
-  for (let i = next.length - 1; i >= 0; i--) if (!rel(next[i], season)) next.splice(i, 1);
+  for (let i = next.length - 1; i >= 0; i--) if (!rel(next[i], season) || isTBD(teams[next[i].h]) || isTBD(teams[next[i].a])) next.splice(i, 1);
   for (const m of all) { const g = grp[gkey(m)] ??= [0, 0]; g[0]++; if (full(m)) g[1]++; }
   const keep = m => (type !== 'cup' && m.s === season) || grp[gkey(m)][1] * 2 >= grp[gkey(m)][0];
   const matches = all.filter(keep).sort((a, b) => a.d.localeCompare(b.d));
@@ -348,12 +512,15 @@ async function updateComp([id, name, short, country, type, past, lg]) {
   for (const m of matches) if (m.s === season) { cur.add(m.h); cur.add(m.a); }
   for (const n of next) { cur.add(n.h); cur.add(n.a); }
   for (const g of table ?? []) for (const r of g.rows) cur.add(r[0]);
+  for (const t of [...cur]) if (isTBD(teams[t])) cur.delete(t); // los "por decidir" solo están en el calendario
+  const cal = buildCal(id, type, season, calFx, type === 'league' ? null : stagesOf(head));
   const used = new Set(cur);
   for (const m of matches) { used.add(m.h); used.add(m.a); }
+  for (const f of cal.fx) { used.add(f.h); used.add(f.a); }
   const saveTeams = LT ? Object.fromEntries(Object.entries(teams).filter(([t]) => used.has(t))) : teams;
   const changed = writeIfChanged(`${id}.json`, {
     v: VERSION, league: id, name, short, country, type, season, seasonName, updated: new Date().toISOString(),
-    current: [...cur].filter(t => teams[t]), teams: saveTeams, years: [...years].sort(), table, next, matches,
+    current: [...cur].filter(t => teams[t]), teams: saveTeams, years: [...years].sort(), table, next, cal, matches,
   }, read(`${id}.json`)); // se relee: prev comparte los partidos que se acaban de completar
 
   // jugadores: solo temporada actual
