@@ -45,7 +45,7 @@ button,select{font-family:inherit}
 .countries button:hover{background:rgba(255,255,255,.08)}
 .countries button[aria-pressed=true]{background:rgba(255,255,255,.14);color:#fff;border-color:rgba(255,255,255,.75);font-weight:600}
 .flag{flex:none;border-radius:3px;box-shadow:0 0 0 1px rgba(0,0,0,.22)}
-.comps button{flex:none;min-height:30px;padding:0 11px;border-radius:6px;border:0;background:rgba(255,255,255,.08);color:rgba(255,255,255,.9);font:500 14px Barlow,sans-serif;cursor:pointer}
+.comps button{flex:none;display:inline-flex;align-items:center;gap:6px;min-height:30px;padding:0 11px;border-radius:6px;border:0;background:rgba(255,255,255,.08);color:rgba(255,255,255,.9);font:500 14px Barlow,sans-serif;cursor:pointer}
 .comps button:hover{background:rgba(255,255,255,.15)}
 .comps button[aria-pressed=true]{background:#fff;color:#13241a;font-weight:600}
 .comps.fan button{animation:fan .26s ease-out both;animation-delay:calc(var(--i) * 35ms)}
@@ -343,6 +343,23 @@ dialog::backdrop{background:rgba(0,0,0,.55)}
 .ldot{display:inline-block;flex:none;width:8px;height:8px;border-radius:50%;background:#ff5a4e;animation:pulse 1.6s ease-in-out infinite}
 @keyframes pulse{50%{opacity:.35}}
 .lnote{margin:0;font-size:13.5px}
+.jcal{display:inline-flex;align-items:center;gap:7px}
+.jcal[aria-expanded=true]{background:#fff;color:#13241a;border-color:#fff}
+.lcal{margin-top:10px;max-width:380px;padding:10px;border-radius:10px;background:rgba(0,0,0,.24)}
+.lcalh{display:flex;align-items:center;justify-content:space-between;margin-bottom:6px}
+.lcalh b{font-size:15px;font-weight:600}
+.lcalh button{width:34px;height:34px;border:0;border-radius:6px;background:transparent;color:#fff;cursor:pointer;display:grid;place-items:center}
+.lcalh button:hover{background:rgba(255,255,255,.12)}
+.lcalg{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:3px}
+.lcalg i{font-style:normal;text-align:center;font-size:12px;opacity:.7;padding-bottom:2px}
+.lcalg button{height:42px;border:0;border-radius:6px;background:transparent;color:rgba(255,255,255,.45);font:500 14px Barlow,sans-serif;cursor:pointer;display:grid;place-content:center;line-height:1.05;font-variant-numeric:tabular-nums}
+.lcalg button.has{background:rgba(255,255,255,.1);color:#fff;font-weight:600}
+.lcalg button small{font-size:10.5px;font-weight:500;color:var(--acc)}
+.lcalg button:hover{background:rgba(255,255,255,.18)}
+.lcalg button.tdy{box-shadow:inset 0 0 0 1.5px var(--acc)}
+.lcalg button[aria-pressed=true]{background:#fff;color:#13241a}
+.lcalg button[aria-pressed=true] small{color:#13241a}
+.green p.lcaln{font-size:12.5px;margin:6px 0 0;opacity:.75}
 .lcard{padding:0;overflow:hidden}
 .lch{display:flex;align-items:center;gap:8px;padding:10px 14px;border-bottom:1px solid var(--line)}
 .lch h2{font-size:18px}

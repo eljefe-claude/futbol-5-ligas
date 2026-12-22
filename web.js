@@ -248,12 +248,14 @@ const POS = { POR: 'Portero', DEF: 'Defensa', MED: 'Centrocampista', DEL: 'Delan
 const KEY = 'golmetria-espn-v1';
 const S = { lg: 'esp.1', lc: {}, ab: {}, t: {}, cs: {}, rs: {}, cj: {}, cv: {}, cl: {}, cn: {}, n: 10, scope: 'all', venue: 'all', show: ['gf', 'ga', 'ct', 'cf', 'yf', 'sf', 'ff'], per: {}, open: null,
   tn: 10, tv: 'all', tm: 'ct', ts: 'min', pn: 0, pt: '', pp: '', ps: 'g', plim: 30, pl: null, dk: 'sot', dx: null,
-  sqt: 0, xp: null, dn: 10, dv: 'pct', ds: 'all' };
+  sqt: 0, xp: null, dn: 10, dv: 'pct', ds: 'all', coAll: false, lrow: '*' };
 try { const o = JSON.parse(localStorage.getItem(KEY) || '{}'); if (o && typeof o === 'object') Object.assign(S, o); } catch (e) { /* sin localStorage */ }
 for (const k of ['lc', 'ab', 't', 'cs', 'rs', 'cj', 'cv', 'cl', 'cn', 'per']) if (!S[k] || typeof S[k] !== 'object' || Array.isArray(S[k])) S[k] = {};
 const save = () => { try { localStorage.setItem(KEY, JSON.stringify({ ...S, pl: null, open: null, xp: null })); } catch (e) { /* nada */ } };
 S.open = null; S.pl = null; S.xp = null;
 if (![5, 10, 0].includes(S.dn)) S.dn = 10;
+if (!['*', 'co'].includes(S.lrow)) S.lrow = '*';
+S.coAll = S.coAll === true;
 // Al abrir la web (o pestaña nueva) Comparar empieza en el próximo partido de cada competición;
 // los equipos que se elijan se mantienen mientras dure la visita (también al recargar).
 try { if (!sessionStorage.getItem(KEY)) { S.ab = {}; sessionStorage.setItem(KEY, '1'); } } catch (e) { /* sin sessionStorage */ }
@@ -290,6 +292,7 @@ const ICON = {
   sun: '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="4.5"/><path d="M12 2v2.5M12 19.5V22M2 12h2.5M19.5 12H22M4.9 4.9l1.8 1.8M17.3 17.3l1.8 1.8M4.9 19.1l1.8-1.8M17.3 6.7l1.8-1.8"/></svg>',
   moon: '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 14.5A8.5 8.5 0 0 1 9.5 4a8.5 8.5 0 1 0 10.5 10.5z"/></svg>',
   bars: '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="M5 20V12M12 20V5M19 20v-9M3 20h18"/></svg>',
+  cal: '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3.5" y="5" width="17" height="15" rx="2"/><path d="M3.5 10h17M8 3v4M16 3v4"/></svg>',
   cmp: '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" aria-hidden="true"><path d="M5 20V11M12 20V4M19 20v-6"/></svg>',
 };
 const arrowI = d => `<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="${d}"/></svg>`;
@@ -843,16 +846,33 @@ function openP(id) { S.pl = id; S.dx = null; dlgRender(); if (!dlg.open) dlg.sho
 /* ---------- Selector de país y competición ---------- */
 const compsOf = co => IDX ? IDX.comps.filter(c => c.country === co) : [];
 let lastCo = null;
+// "Todos" en la fila de países: salen todas las competiciones. Directo guarda su propia elección (de inicio, Todos).
+const coAll = () => view() === 'directo' ? S.lrow === '*' : S.coAll;
+// Orden de "Todos": primero las competiciones que juegan el día más cercano; después, el resto por prestigio.
+const PRESTIGE = ['uefa.champions', 'esp.1', 'eng.1', 'ita.1', 'ger.1', 'fra.1', 'uefa.europa', 'esp.copa_del_rey', 'uefa.europa.conf', 'por.1', 'ned.1', 'esp.super_cup', 'eng.league_cup', 'ita.coppa_italia', 'eng.2'];
+const prestige = c => { const i = PRESTIGE.indexOf(c.id); return i < 0 ? 99 : i; };
+const byPrestige = l => [...l].sort((a, b) => prestige(a) - prestige(b));
+function compsOrdered() {
+  const from = Date.now() - 3 * 36e5, day = c => { const d = (c.nx ?? []).find(x => Date.parse(x) >= from); return d ? ymdL(new Date(d)) : null; };
+  const first = IDX.comps.map(day).filter(Boolean).sort()[0];
+  return byPrestige(IDX.comps).sort((a, b) => (day(b) === first) - (day(a) === first));
+}
+const coName = co => COUNTRIES.find(c => c[0] === co)?.[1] ?? '';
 function renderSel() {
   const cs = $('#countries'), cp = $('#comps');
   if (!IDX) { cs.innerHTML = ''; cp.innerHTML = ''; return; }
-  const co = COMP[S.lg]?.country ?? 'es';
-  cs.innerHTML = COUNTRIES.filter(([c]) => compsOf(c).length).map(([c, n]) => `<button type="button" data-co="${c}" aria-pressed="${c === co}">${flag(c)}<span>${n}</span></button>`).join('');
-  cp.innerHTML = compsOf(co).map((x, i) => `<button type="button" data-lg="${esc(x.id)}" aria-pressed="${x.id === S.lg}" style="--i:${i}">${esc(x.short)}</button>`).join('');
-  cp.setAttribute('aria-label', `Competiciones de ${COUNTRIES.find(c => c[0] === co)?.[1] ?? ''}`);
-  cp.classList.toggle('fan', lastCo !== null && lastCo !== co);
-  if (lastCo !== co) { cp.scrollLeft = 0; const b = cs.querySelector('[aria-pressed=true]'); if (b && lastCo === null) b.scrollIntoView({ block: 'nearest', inline: 'center' }); }
-  lastCo = co;
+  const co = COMP[S.lg]?.country ?? 'es', all = coAll(), key = all ? '*' : co, live = view() === 'directo';
+  cs.innerHTML = `<button type="button" data-co="*" aria-pressed="${all}">${flag('xx')}<span>Todos</span></button>`
+    + COUNTRIES.filter(([c]) => compsOf(c).length).map(([c, n]) => `<button type="button" data-co="${c}" aria-pressed="${!all && c === co}">${flag(c)}<span>${n}</span></button>`).join('');
+  // en Directo, además, "Todas": los partidos de todas las competiciones de la fila
+  const list = all ? compsOrdered() : compsOf(co), one = !live || S.ds === 'this';
+  cp.innerHTML = (live ? `<button type="button" data-lg="*" aria-pressed="${!one}" style="--i:0">Todas</button>` : '')
+    + list.map((x, i) => `<button type="button" data-lg="${esc(x.id)}" aria-pressed="${one && x.id === S.lg}" style="--i:${i + (live ? 1 : 0)}">${all ? flag(x.country, 16) : ''}${esc(x.short)}</button>`).join('');
+  cp.setAttribute('aria-label', all ? 'Todas las competiciones' : `Competiciones de ${coName(co)}`);
+  cp.classList.toggle('fan', lastCo !== null && lastCo !== key);
+  if (lastCo !== key) { cp.scrollLeft = 0; const b = cs.querySelector('[aria-pressed=true]'); if (b && lastCo === null) b.scrollIntoView({ block: 'nearest', inline: 'center' }); }
+  if (one) { const b = cp.querySelector('[aria-pressed=true]'); if (b && all) b.scrollIntoView({ block: 'nearest', inline: 'nearest' }); }
+  lastCo = key;
 }
 
 /* ---------- Directo: partidos de cada día de todas las competiciones, con sus estadísticas ---------- */
@@ -884,7 +904,10 @@ function loadMonth(lg, ym) {
     .catch(e => { LV.err[k] = e.message; })
     .finally(() => { delete LV.busy[k]; });
 }
-const liveComps = () => S.ds === 'this' && COMP[S.lg] ? [COMP[S.lg]] : IDX.comps;
+// competiciones que se ven en Directo: una, las de un país o todas (según la fila de países y competiciones)
+const liveComps = () => S.ds === 'this' && COMP[S.lg] ? [COMP[S.lg]] : coAll() ? compsOrdered() : compsOf(COMP[S.lg]?.country ?? 'es');
+const liveScope = () => S.ds === 'this' && COMP[S.lg] ? COMP[S.lg].name : coAll() ? 'Todas las competiciones' : `${coName(COMP[S.lg]?.country ?? 'es')}: todas sus competiciones`;
+const liveOf = () => S.ds === 'this' && COMP[S.lg] ? esc(COMP[S.lg].short) : coAll() ? 'estas competiciones' : `las competiciones de ${esc(coName(COMP[S.lg]?.country ?? 'es'))}`;
 // partidos de un día (hora local), de las competiciones elegidas, sin repetir
 function dayMatches(k, comps) {
   const seen = new Set(), out = [];
@@ -985,10 +1008,28 @@ function lRow(m) {
     <svg class="chev" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg></button>
     ${on ? `<div class="lpanel" role="region" aria-label="${esc(`Estadísticas de ${m.h.T.n} - ${m.a.T.n}`)}">${lPanel(m)}</div>` : ''}</li>`;
 }
+// calendario de un mes para saltar a cualquier día; marca los días con partidos (y cuántos)
+const ymShift = (ym, n) => { const d = new Date(+ym.slice(0, 4), +ym.slice(4, 6) - 1 + n, 1, 12); return ymdL(d).slice(0, 6); };
+function calPick(k, today, comps) {
+  const cm = LV.cm ?? monthOf(k), around = [ymShift(cm, -1), cm, ymShift(cm, 1)];
+  const miss = comps.filter(c => !LV.m[c.id + '|' + cm] && !LV.err[c.id + '|' + cm]);
+  if (miss.length) Promise.all(miss.map(c => loadMonth(c.id, cm))).then(() => { if (view() === 'directo' && LV.cal) render(); });
+  const cnt = {}, seen = new Set();
+  for (const c of comps) for (const ym of around) for (const m of LV.m[c.id + '|' + ym]?.ev ?? []) { const d = ymdL(m.dt); if (monthOf(d) === cm && !seen.has(m.id)) { seen.add(m.id); cnt[d] = (cnt[d] ?? 0) + 1; } }
+  const first = dayOf(cm + '01'), n = new Date(first.getFullYear(), first.getMonth() + 1, 0).getDate(), lead = (first.getDay() + 6) % 7;
+  const cells = Array.from({ length: lead }, () => '<span></span>').join('') + Array.from({ length: n }, (_, i) => {
+    const d = cm + String(i + 1).padStart(2, '0'), c = cnt[d] ?? 0, x = dayOf(d);
+    return `<button type="button" data-lday="${d}" class="${c ? 'has' : ''}${d === today ? ' tdy' : ''}" aria-pressed="${d === k}" aria-label="${esc(x.toLocaleDateString('es-ES', { weekday: 'long', day: 'numeric', month: 'long' }))}: ${c ? plural(c, 'partido') : 'sin partidos'}"><b>${i + 1}</b>${c ? `<small>${c}</small>` : ''}</button>`;
+  }).join('');
+  const mn = first.toLocaleDateString('es-ES', { month: 'long', year: 'numeric' });
+  return `<div class="lcal"><div class="lcalh"><button type="button" data-lcm="-1" aria-label="Mes anterior">${arrowI('M15 5l-7 7 7 7')}</button><b aria-live="polite">${esc(mn.charAt(0).toUpperCase() + mn.slice(1))}</b><button type="button" data-lcm="1" aria-label="Mes siguiente">${arrowI('M9 5l7 7-7 7')}</button></div>
+    <div class="lcalg" role="group" aria-label="Días de ${esc(mn)}">${['L', 'M', 'X', 'J', 'V', 'S', 'D'].map(w => `<i aria-hidden="true">${w}</i>`).join('')}${cells}</div>
+    <p class="lcaln">${miss.length ? 'Cargando los partidos de este mes…' : 'Los días con partidos llevan el número de partidos.'}</p></div>`;
+}
 function vLive() {
   const today = ymdL(new Date()), comps = liveComps();
   const k0 = LV.day ?? today;
-  const head = (extra = '') => `<section class="green"><div class="wrap"><p class="eyebrow"><span class="ldot" aria-hidden="true"></span><span>${S.ds === 'this' && COMP[S.lg] ? esc(COMP[S.lg].name) : 'Todas las competiciones'}</span></p>
+  const head = (extra = '') => `<section class="green"><div class="wrap"><p class="eyebrow"><span class="ldot" aria-hidden="true"></span><span>${esc(liveScope())}</span></p>
     <h1>Directo</h1><p>Los partidos de cada día con sus estadísticas. Pulsa un partido para verlas; mientras se juega, se actualiza solo.</p>${extra}</div></section>`;
   const need = comps.flatMap(c => monthsFor(k0).map(ym => [c.id, ym])).filter(([lg, ym]) => !LV.m[lg + '|' + ym] && !LV.err[lg + '|' + ym]);
   if (need.length) {
@@ -1012,14 +1053,15 @@ function vLive() {
     <div class="jcur" aria-live="polite"><b>${k === today ? 'Hoy' : esc(dl.charAt(0).toUpperCase() + dl.slice(1))}</b><small>${k === today ? esc(dl) : plural(list.length, 'partido')}</small></div>
     <button type="button" data-lday="${addDays(k, 1)}" aria-label="Día siguiente">${arrowI('M9 5l7 7-7 7')}</button></div>
     ${k !== today ? `<button type="button" class="jgo" data-lday="${today}">Hoy</button>` : ''}
-    ${nLive ? `<span class="jnow">${plural(nLive, 'partido')} en juego</span>` : ''}
-    <div class="seg" role="group" aria-label="Competiciones">${[['all', 'Todas'], ['this', `Solo ${esc(COMP[S.lg]?.short ?? '')}`]].map(([v, t]) => `<button type="button" data-ds="${v}" aria-pressed="${(S.ds === 'this' ? 'this' : 'all') === v}">${t}</button>`).join('')}</div></div>
+    <button type="button" class="jgo jcal" data-lcal aria-expanded="${!!LV.cal}">${ICON.cal}Calendario</button>
+    ${nLive ? `<span class="jnow">${plural(nLive, 'partido')} en juego</span>` : ''}</div>
+    ${LV.cal ? calPick(k, today, comps) : ''}
     ${strip ? `<div class="jfan" role="group" aria-label="Días con partidos">${strip}</div>` : ''}`;
-  const groups = comps.map(c => ({ c, l: list.filter(m => m.lg === c.id) })).filter(g => g.l.length);
-  const note = moved ? `<p class="mut lnote">Hoy no hay partidos de ${S.ds === 'this' ? esc(COMP[S.lg]?.short ?? '') : 'estas competiciones'}: ${k > today ? 'estos son los próximos' : 'estos son los últimos'}.</p>` : '';
+  const groups = byPrestige(comps).map(c => ({ c, l: list.filter(m => m.lg === c.id) })).filter(g => g.l.length).sort((a, b) => b.l.some(isLive) - a.l.some(isLive));
+  const note = moved ? `<p class="mut lnote">Hoy no hay partidos de ${liveOf()}: ${k > today ? 'estos son los próximos' : 'estos son los últimos'}.</p>` : '';
   app.innerHTML = head(bar) + `<section class="wrap sec">${note}
     ${groups.map(g => `<article class="card lcard"><div class="lch">${flag(g.c.country, 20)}<h2>${esc(g.c.name)}</h2><span class="mut">${plural(g.l.length, 'partido')}</span></div><ol class="lml">${g.l.map(lRow).join('')}</ol></article>`).join('')
-      || `<p class="empty">No hay partidos ${S.ds === 'this' ? `de ${esc(COMP[S.lg]?.short ?? '')} ` : ''}el ${esc(dl)}.</p>`}
+      || `<p class="empty">No hay partidos de ${liveOf()} el ${esc(dl)}.</p>`}
     ${errs.length ? `<p class="mut lfoot">No se han podido cargar los partidos de ${esc(errs.map(c => c.short).join(', '))}. <button type="button" class="more sm" data-lreload>Reintentar</button></p>` : ''}</section>`;
   const sel = $('.jfan [aria-pressed=true]'); if (sel) sel.scrollIntoView({ block: 'nearest', inline: 'center' });
   // el partido abierto: cargar (o refrescar) sus estadísticas
@@ -1127,18 +1169,24 @@ D.addEventListener('click', e => {
   if (d.dn) { S.dn = +d.dn; go(); return; }
   if (d.dv) { S.dv = d.dv; go(); return; }
   // Directo: día, competiciones, abrir un partido, periodo de sus estadísticas
-  if (d.lday) { LV.day = d.lday; LV.x = null; render(); return; }
-  if (d.ds) { S.ds = d.ds; go(); return; }
+  if (d.lday) { const fromCal = !!b.closest('.lcal'); LV.day = d.lday; LV.x = null; if (fromCal) LV.cal = false; render(); if (fromCal) $('[data-lcal]')?.focus(); return; }
+  if ('lcal' in d) { LV.cal = !LV.cal; LV.cm = LV.cal ? monthOf(LV.day ?? ymdL(new Date())) : null; render(); return; }
+  if (d.lcm) { LV.cm = ymShift(LV.cm ?? monthOf(LV.day), +d.lcm); render(); return; }
   if (d.lx) { LV.x = LV.x === d.lx ? null : d.lx; render(); return; }
   if (d.lp) { LV.p = d.v; render(); return; }
   if (d.lretry) { delete LV.sum[d.lretry]; render(); return; }
   if ('lreload' in d) { for (const k in LV.err) delete LV.err[k]; render(); return; }
   if (d.lcmp) { const [lg, h, a] = d.lcmp.split('|'); if (S.lg !== lg) setComp(lg); S.ab[lg] = [h, a]; S.open = null; save(); location.hash = 'comparar'; scrollTo(0, 0); return; }
+  // país (o "Todos") y competición; en Directo, el país o "Todos" enseñan todas sus competiciones a la vez
   if (d.co) {
-    if (COMP[S.lg]?.country !== d.co) { const l = S.lc[d.co]; setComp(COMP[l]?.country === d.co ? l : compsOf(d.co)[0].id); if (view() === 'directo') S.ds = 'this'; go(); }
-    return;
+    if (view() === 'directo') { S.lrow = d.co === '*' ? '*' : 'co'; S.ds = 'all'; }
+    else if (d.co === '*') { if (!S.coAll) { S.coAll = true; const f = compsOrdered()[0]; if (f && f.id !== S.lg) setComp(f.id); } go(); return; }
+    else S.coAll = false;
+    if (d.co !== '*' && COMP[S.lg]?.country !== d.co) { const l = S.lc[d.co]; setComp(COMP[l]?.country === d.co ? l : compsOf(d.co)[0].id); }
+    go(); return;
   }
-  if (d.lg) { if (S.lg !== d.lg) { setComp(d.lg); if (view() === 'directo') S.ds = 'this'; go(); } else if (view() === 'directo' && S.ds !== 'this') { S.ds = 'this'; go(); } return; }
+  if (d.lg === '*') { S.ds = 'all'; go(); return; }
+  if (d.lg) { const live = view() === 'directo'; if (S.lg !== d.lg) setComp(d.lg); else if (!live) return; if (live) S.ds = 'this'; go(); return; }
   if (d.go) { setComp(d.go); go(); scrollTo(0, 0); return; }
   if (d.nx) { S.ab[S.lg] = d.nx.split('|'); S.open = null; go(); return; }
   if (d.nxc) { S.ab[S.lg] = d.nxc.split('|'); S.open = null; save(); if (location.hash === '#comparar' || !location.hash) render(); else location.hash = 'comparar'; scrollTo(0, 0); return; }

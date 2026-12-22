@@ -8,7 +8,11 @@ y `sports.core.api.espn.com`). No hace falta clave ni registro.
 
 ## Competiciones
 
-Arriba se elige el país y, en el abanico que aparece debajo, la competición:
+Arriba se elige el país y, en el abanico que aparece debajo, la competición. Con **Todos** salen las
+15 competiciones juntas, en cualquier sección: primero las que juegan el día más cercano y después el
+resto por prestigio (Champions, LaLiga, Premier, Serie A, Bundesliga, Ligue 1, Europa League, Copa del
+Rey, Conference, Liga Portugal, Eredivisie, Supercopa, Carabao Cup, Coppa Italia y Championship).
+Al pulsar «Todos», Comparar pasa a la competición que juega antes.
 
 | País | Competiciones |
 |---|---|
@@ -75,8 +79,10 @@ La página principal (`index.html`, diseño "Golmetría") tiene estas secciones:
   gráfica se elige la línea (+0,5, +1,5…) y se ve su porcentaje. Debajo, **todos los jugadores** de los
   dos equipos (ver «Jugadores»). Arriba, los próximos partidos de la competición: al pulsar uno
   se comparan sus dos equipos.
-- **Directo** (`#directo`, botón rojo de arriba): los partidos de cada día de todas las competiciones
-  (o solo de la elegida), con marcador y minuto. Al pulsar un partido se ven sus estadísticas (goles,
+- **Directo** (`#directo`, botón rojo de arriba): los partidos de cada día de todas las competiciones,
+  de las de un país o de una sola (se elige en la fila de países y competiciones), con marcador y
+  minuto. Se cambia de día con las flechas, la tira de días o el **calendario**, que enseña el mes
+  entero con el número de partidos de cada día. Al pulsar un partido se ven sus estadísticas (goles,
   posesión, tiros, tiros a puerta, córners, faltas, tarjetas, fueras de juego y paradas) del partido
   entero, de la 1ª o de la 2ª parte, y sus goles y tarjetas. Se consulta ESPN al momento desde el
   navegador y, mientras hay partidos en juego, se actualiza sola cada 30 segundos.

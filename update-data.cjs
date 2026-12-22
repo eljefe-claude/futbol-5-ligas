@@ -579,7 +579,8 @@ function buildIndex() {
     const d = read(`${id}.json`);
     if (!d) continue;
     const i = comps.length;
-    comps.push({ id, name, short, country, type, season: d.season, seasonName: d.seasonName, matches: d.matches.length, teams: d.current.length });
+    // nx: fechas de los próximos partidos (para poner primero las competiciones que juegan antes)
+    comps.push({ id, name, short, country, type, season: d.season, seasonName: d.seasonName, matches: d.matches.length, teams: d.current.length, nx: (d.next ?? []).slice(0, 10).map(n => n.d) });
     const seen = new Set(d.current);
     for (const m of d.matches) { seen.add(m.h); seen.add(m.a); }
     for (const t of seen) {
