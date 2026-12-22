@@ -42,6 +42,10 @@ app.js       lógica: fetch a ESPN, normalización, render y filtros
   (`python -m http.server`, GitHub Pages, Netlify, Vercel…). No necesita backend.
 - El navegador tiene que poder llegar a las APIs de ESPN (CORS abierto para las rutas usadas).
 
+## Enlace público
+
+https://eljefe-claude.github.io/futbol-5-ligas/
+
 ## Publicarla
 
 El repositorio ya está inicializado en esta carpeta (rama `main`, con el primer commit hecho).
