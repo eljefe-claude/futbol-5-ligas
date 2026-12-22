@@ -12,6 +12,9 @@ y `sports.core.api.espn.com`). No hace falta clave ni registro.
   tarjetas 🟨/🟥 por equipo. Si el día no tiene partidos, un botón busca el siguiente día con
   partidos jugados.
 - **Detalle de partido**:
+  - *Alineaciones*: 11 titulares y suplentes de cada equipo, formación, dorsal, posición,
+    quién entra y quién sale (con minuto), goles, asistencias, tarjetas, faltas, paradas...
+    (estadísticas individuales por jugador que publica ESPN).
   - *Por partes*: 1ª parte, 2ª parte y total (marcador y tarjetas de cada mitad).
   - *Jugadas por parte*: play-by-play de ESPN (~1.400 jugadas por partido) agregado en
     1ª parte / 2ª parte / total: goles, amarillas, rojas, tiros, a puerta, córners, faltas,
@@ -41,10 +44,17 @@ app.js       lógica: fetch a ESPN, normalización, render y filtros
 
 ## Publicarla
 
-1. Crea un repositorio en GitHub y sube estos tres archivos (más este README).
-2. En el repositorio: **Settings → Pages → Deploy from a branch → main / (root)**.
-3. En un par de minutos tendrás una URL pública `https://<usuario>.github.io/<repo>/` que
-   cualquiera puede abrir.
+El repositorio ya está inicializado en esta carpeta (rama `main`, con el primer commit hecho).
+Solo falta crear el repositorio vacío en GitHub y hacer el push:
+
+```
+git remote add origin https://github.com/<usuario>/<repo>.git
+git push -u origin main
+```
+
+Después, en el repositorio: **Settings → Pages → Deploy from a branch → main / (root)**.
+En un par de minutos tendrás una URL pública `https://<usuario>.github.io/<repo>/` que
+cualquiera puede abrir.
 
 ## Notas
 
