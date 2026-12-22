@@ -12,10 +12,9 @@
 // sacados de las jugadas de ESPN. Solo se guardan si la suma de las jugadas coincide con el total oficial.
 //
 // Calidad: solo se guardan datos completos. Se descartan las temporadas (en las copas, las rondas)
-// en las que ESPN no tiene córners, faltas y tiros de al menos la mitad de los partidos: por ejemplo,
-// las rondas previas entre equipos amateur o las temporadas antiguas de algunas ligas. Las competiciones
-// en las que ESPN no tiene estadísticas de la mayoría de partidos (Coupe de France, Taça de Portugal)
-// no se incluyen.
+// en las que ESPN no tiene córners, faltas y tiros de al menos la mitad de los partidos (por ejemplo,
+// la ronda previa de la Coppa Italia entre equipos de Serie C). En el registro se indica qué parte de
+// los partidos de esta temporada tiene córners por partes, para vigilar que ESPN sigue dando el dato.
 //
 // Es incremental: los años ya cerrados no se vuelven a descargar.
 // Uso: node update-data.cjs [id ...]   (sin argumentos, todas las competiciones)
@@ -24,42 +23,28 @@ const fs = require('fs');
 const path = require('path');
 
 // [id ESPN, nombre, nombre corto, país, tipo, temporadas anteriores que se guardan]
-// tipo: league = liga, cup = copa o supercopa, europe = competición europea
+// tipo: league = liga, cup = copa, europe = competición europea
+//
+// Solo están las competiciones en las que ESPN tiene todos los datos que usa la web: resultado, córners,
+// faltas, tiros, tiros a puerta y tarjetas de cada partido, estadísticas de los jugadores y córners,
+// faltas y tiros por partes (jugada a jugada) en la gran mayoría de partidos de la temporada actual.
+// Comprobado en diciembre de 2026. Se dejaron fuera por faltarles datos: las segundas divisiones salvo
+// la Championship, la Süper Lig, la Copa del Rey, la FA Cup, la DFB-Pokal, las supercopas, la Coupe de
+// France, la Taça de Portugal y las ligas de Bélgica, Escocia, Austria, Grecia, Dinamarca, Suecia y Noruega.
 const COMPS = [
   ['esp.1', 'LaLiga EA Sports', 'LaLiga', 'es', 'league', 5],
-  ['esp.2', 'LaLiga Hypermotion', '2ª División', 'es', 'league', 5],
-  ['esp.copa_del_rey', 'Copa del Rey', 'Copa del Rey', 'es', 'cup', 5],
-  ['esp.super_cup', 'Supercopa de España', 'Supercopa', 'es', 'cup', 5],
   ['eng.1', 'Premier League', 'Premier League', 'en', 'league', 5],
   ['eng.2', 'EFL Championship', 'Championship', 'en', 'league', 5],
-  ['eng.fa', 'FA Cup', 'FA Cup', 'en', 'cup', 5],
   ['eng.league_cup', 'Carabao Cup (Copa de la Liga)', 'Carabao Cup', 'en', 'cup', 5],
-  ['eng.charity', 'Community Shield', 'Community Shield', 'en', 'cup', 5],
   ['ger.1', 'Bundesliga', 'Bundesliga', 'de', 'league', 5],
-  ['ger.2', '2. Bundesliga', '2. Bundesliga', 'de', 'league', 5],
-  ['ger.dfb_pokal', 'DFB-Pokal', 'DFB-Pokal', 'de', 'cup', 5],
-  ['ger.super_cup', 'Supercopa de Alemania', 'Supercopa', 'de', 'cup', 5],
   ['ita.1', 'Serie A', 'Serie A', 'it', 'league', 5],
-  ['ita.2', 'Serie B', 'Serie B', 'it', 'league', 5],
   ['ita.coppa_italia', 'Coppa Italia', 'Coppa Italia', 'it', 'cup', 5],
-  ['ita.super_cup', 'Supercoppa Italiana', 'Supercoppa', 'it', 'cup', 5],
   ['fra.1', 'Ligue 1', 'Ligue 1', 'fr', 'league', 5],
-  ['fra.2', 'Ligue 2', 'Ligue 2', 'fr', 'league', 5],
-  ['fra.super_cup', 'Trophée des Champions', 'Trophée des Champions', 'fr', 'cup', 5],
   ['por.1', 'Liga Portugal', 'Liga Portugal', 'pt', 'league', 5],
-  ['tur.1', 'Süper Lig', 'Süper Lig', 'tr', 'league', 5],
+  ['ned.1', 'Eredivisie', 'Eredivisie', 'nl', 'league', 5],
   ['uefa.champions', 'UEFA Champions League', 'Champions League', 'eu', 'europe', 5],
   ['uefa.europa', 'UEFA Europa League', 'Europa League', 'eu', 'europe', 5],
   ['uefa.europa.conf', 'UEFA Conference League', 'Conference League', 'eu', 'europe', 5],
-  // ligas de otros equipos que juegan en Europa (temporada actual y la anterior)
-  ['ned.1', 'Eredivisie (Países Bajos)', 'Países Bajos', 'xx', 'league', 1],
-  ['bel.1', 'Pro League (Bélgica)', 'Bélgica', 'xx', 'league', 1],
-  ['sco.1', 'Premiership (Escocia)', 'Escocia', 'xx', 'league', 1],
-  ['aut.1', 'Bundesliga (Austria)', 'Austria', 'xx', 'league', 1],
-  ['gre.1', 'Super League (Grecia)', 'Grecia', 'xx', 'league', 1],
-  ['den.1', 'Superliga (Dinamarca)', 'Dinamarca', 'xx', 'league', 1],
-  ['swe.1', 'Allsvenskan (Suecia)', 'Suecia', 'xx', 'league', 1],
-  ['nor.1', 'Eliteserien (Noruega)', 'Noruega', 'xx', 'league', 1],
 ];
 const OUT = path.join(__dirname, 'data');
 const BASE = 'https://site.api.espn.com/apis/site/v2/sports/soccer';
@@ -373,7 +358,8 @@ async function updateComp([id, name, short, country, type, past]) {
   });
   writeIfChanged(`${id}-players.json`, { v: 3, league: id, season, info, matches: lines }, read(`${id}-players.json`));
 
-  console.error(`${name}: ${matches.length} partidos (${matches.filter(m => m.s === season).length} esta temporada), ${next.length} próximos, ` +
+  const curM = matches.filter(m => m.s === season), hp = curM.filter(m => m.hs.c1 != null && m.as.c1 != null).length;
+  console.error(`${name}: ${matches.length} partidos (${curM.length} esta temporada, ${curM.length ? Math.round(100 * hp / curM.length) : 0}% con córners por partes), ${next.length} próximos, ` +
     `${todo.length} resúmenes y ${noHalf.length} jugadas nuevas, ${requests - r0} peticiones, ${Math.round((Date.now() - t0) / 1000)} s${changed ? '' : ' (sin cambios)'}`);
 }
 

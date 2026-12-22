@@ -12,26 +12,34 @@ Arriba se elige el país y, en el abanico que aparece debajo, la competición:
 
 | País | Competiciones |
 |---|---|
-| España | LaLiga, 2ª División (Hypermotion), Copa del Rey, Supercopa |
-| Inglaterra | Premier League, Championship, FA Cup, Carabao Cup, Community Shield |
-| Alemania | Bundesliga, 2. Bundesliga, DFB-Pokal, Supercopa |
-| Italia | Serie A, Serie B, Coppa Italia, Supercoppa |
-| Francia | Ligue 1, Ligue 2, Trophée des Champions |
+| España | LaLiga |
+| Inglaterra | Premier League, Championship, Carabao Cup |
+| Alemania | Bundesliga |
+| Italia | Serie A, Coppa Italia |
+| Francia | Ligue 1 |
 | Portugal | Liga Portugal |
-| Turquía | Süper Lig |
+| Países Bajos | Eredivisie |
 | Europa | Champions League, Europa League, Conference League |
-| Más ligas | Países Bajos, Bélgica, Escocia, Austria, Grecia, Dinamarca, Suecia y Noruega (ligas de equipos que juegan en Europa; temporada actual y anterior) |
 
-Se guardan la temporada actual y las 5 anteriores (en "Más ligas", la actual y la anterior).
+Se guardan la temporada actual y las 5 anteriores.
 
-### Calidad de los datos
+### Solo competiciones con datos completos
 
-Solo se guardan datos completos. `update-data.cjs` descarta las temporadas (en las copas, las rondas)
-en las que ESPN no tiene córners, faltas y tiros de al menos la mitad de los partidos: por eso no
-están las rondas previas entre equipos amateur de la Copa del Rey y la Coppa Italia, ni las temporadas
-2021-2023 de Serie B, Ligue 2 y Süper Lig. Se dejaron fuera la **Coupe de France** y la **Taça de
-Portugal** porque ESPN no tiene estadísticas de la mayoría de sus partidos. ESPN no ofrece la 2ª
-división portuguesa, la Taça da Liga, la Supertaça ni las copas turcas.
+Solo están las competiciones en las que ESPN tiene todos los datos que usa la web: resultado,
+córners, faltas, tiros, tiros a puerta y tarjetas de cada partido, estadísticas de los jugadores y
+córners, faltas y tiros por partes en la gran mayoría de partidos de la temporada (entre el 79 % y el
+94 %, como en las grandes ligas; el resto son partidos en los que las jugadas de ESPN no cuadran con
+el total oficial y se dejan sin dato por partes).
+
+Se dejaron fuera por faltarles datos (comprobado en diciembre de 2026): las segundas divisiones salvo
+la Championship, la Süper Lig, la Copa del Rey, la FA Cup, la DFB-Pokal, las supercopas, la Coupe de
+France, la Taça de Portugal y las ligas de Bélgica, Escocia, Austria, Grecia, Dinamarca, Suecia y
+Noruega. ESPN no ofrece la 2ª división portuguesa, la Taça da Liga, la Supertaça ni las copas turcas.
+
+Además, `update-data.cjs` descarta las temporadas (en las copas, las rondas) en las que ESPN no tiene
+córners, faltas y tiros de al menos la mitad de los partidos, como la ronda previa de la Coppa Italia.
+Cada día anota en el registro qué parte de los partidos tiene córners por partes, para vigilar que
+ESPN sigue dando el dato.
 
 Las tarjetas son las de jugadores (ESPN también lista las de entrenadores y banquillo, que no se
 cuentan). Si un jugador ve dos amarillas, cuentan su primera amarilla y la roja, como en las casas
@@ -65,9 +73,7 @@ alineaciones, jugadas por parte, clasificación y buscador), que consulta ESPN a
 ### Datos por partes
 
 Goles y tarjetas por parte salen de los minutos de cada gol y tarjeta. Córners, faltas y tiros
-por parte salen de las jugadas de ESPN, que solo están completas en la temporada actual y en las
-competiciones principales (ESPN no tiene jugada a jugada de las segundas divisiones salvo la
-Championship, ni de la Süper Lig, la DFB-Pokal o las ligas de "Más ligas"). Se guardan únicamente
+por parte salen de las jugadas de ESPN, que solo están completas en la temporada actual. Se guardan únicamente
 cuando la suma de las jugadas coincide con el total oficial del partido. Cuando falta el dato, la web
 lo dice y cuenta solo los partidos que lo tienen.
 

@@ -16,8 +16,7 @@ const add = (a, b) => a == null || b == null ? null : a + b;
 const plural = (n, a, b = a + 's') => `${n} ${n === 1 ? a : b}`;
 
 /* ---------- Países ---------- */
-const COUNTRIES = [['es', 'España'], ['en', 'Inglaterra'], ['de', 'Alemania'], ['it', 'Italia'], ['fr', 'Francia'], ['pt', 'Portugal'], ['tr', 'Turquía'], ['eu', 'Europa'], ['xx', 'Más ligas']];
-const starPts = (cx, cy, R, r, a0) => Array.from({ length: 10 }, (_, k) => { const a = a0 + k * Math.PI / 5, q = k % 2 ? r : R; return `${(cx + q * Math.cos(a)).toFixed(2)},${(cy + q * Math.sin(a)).toFixed(2)}`; }).join(' ');
+const COUNTRIES = [['es', 'España'], ['en', 'Inglaterra'], ['de', 'Alemania'], ['it', 'Italia'], ['fr', 'Francia'], ['pt', 'Portugal'], ['nl', 'Países Bajos'], ['eu', 'Europa']];
 const FLAG = {
   es: '<rect width="30" height="20" fill="#c60b1e"/><rect y="5" width="30" height="10" fill="#ffc400"/>',
   en: '<rect width="30" height="20" fill="#fff"/><rect x="12.5" width="5" height="20" fill="#ce1124"/><rect y="7.5" width="30" height="5" fill="#ce1124"/>',
@@ -25,7 +24,7 @@ const FLAG = {
   it: '<rect width="30" height="20" fill="#fff"/><rect width="10" height="20" fill="#009246"/><rect x="20" width="10" height="20" fill="#ce2b37"/>',
   fr: '<rect width="30" height="20" fill="#fff"/><rect width="10" height="20" fill="#0055a4"/><rect x="20" width="10" height="20" fill="#ef4135"/>',
   pt: '<rect width="30" height="20" fill="#f00"/><rect width="12" height="20" fill="#060"/><circle cx="12" cy="10" r="4.4" fill="#fc0"/><circle cx="12" cy="10" r="2.7" fill="#f00"/><circle cx="12" cy="10" r="1.5" fill="#fff"/>',
-  tr: `<rect width="30" height="20" fill="#e30a17"/><circle cx="11" cy="10" r="5" fill="#fff"/><circle cx="12.25" cy="10" r="4" fill="#e30a17"/><polygon points="${starPts(17.4, 10, 2.5, 1, Math.PI)}" fill="#fff"/>`,
+  nl: '<rect width="30" height="20" fill="#fff"/><rect width="30" height="6.67" fill="#ae1c28"/><rect y="13.33" width="30" height="6.67" fill="#21468b"/>',
   eu: `<rect width="30" height="20" fill="#039"/>${Array.from({ length: 12 }, (_, k) => `<circle cx="${(15 + 6 * Math.cos(k * Math.PI / 6)).toFixed(2)}" cy="${(10 + 6 * Math.sin(k * Math.PI / 6)).toFixed(2)}" r="1" fill="#fc0"/>`).join('')}`,
   xx: '<rect width="30" height="20" fill="#2b6a88"/><circle cx="15" cy="10" r="6.6" fill="none" stroke="#fff" stroke-width="1.3"/><ellipse cx="15" cy="10" rx="2.8" ry="6.6" fill="none" stroke="#fff" stroke-width="1.1"/><path d="M8.4 10h13.2" stroke="#fff" stroke-width="1.1"/>',
 };
@@ -521,7 +520,7 @@ function vRounds(L) {
    ${seasons.length > 1 ? `<div class="ctrls" style="margin-bottom:0">${seg(L.id, seasons.slice(0, 6).map(s => [s, stxt(L, s)]), y, 'Edición', 'rs')}</div>` : ''}</div></section>
   <section class="wrap sec">${y === L.season ? nextCard(L) : ''}
    ${rr.length ? rr.map(roundCard(L, true)).join('') : '<p class="empty">Todavía no se ha jugado ningún partido de esta edición.</p>'}
-   <p class="mut" style="font-size:14px;margin:0">En negrita, el equipo que ganó el partido. ${L.id === 'esp.copa_del_rey' || L.id === 'ita.coppa_italia' ? 'La ronda previa entre equipos de categorías inferiores no aparece porque ESPN no tiene sus estadísticas.' : ''}</p></section>`;
+   <p class="mut" style="font-size:14px;margin:0">En negrita, el equipo que ganó el partido.${L.id === 'ita.coppa_italia' ? ' La ronda previa entre equipos de Serie C no aparece porque ESPN no tiene sus estadísticas.' : ''}</p></section>`;
 }
 
 /* ---------- Equipo ---------- */
