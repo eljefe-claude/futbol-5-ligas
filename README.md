@@ -8,46 +8,39 @@ y `sports.core.api.espn.com`). No hace falta clave ni registro.
 
 ## Qué incluye
 
-- **Partidos** por fecha: marcador, hora, estadio, estado (en vivo / final / programado) y
-  tarjetas 🟨/🟥 por equipo. Si el día no tiene partidos, un botón busca el siguiente día con
-  partidos jugados.
-- **Detalle de partido**:
-  - *Alineaciones*: 11 titulares y suplentes de cada equipo, formación, dorsal, posición,
-    quién entra y quién sale (con minuto), goles, asistencias, tarjetas, faltas, paradas...
-    (estadísticas individuales por jugador que publica ESPN).
-  - *Por partes*: 1ª parte, 2ª parte y total (marcador y tarjetas de cada mitad).
-  - *Jugadas por parte*: play-by-play de ESPN (~1.400 jugadas por partido) agregado en
-    1ª parte / 2ª parte / total: goles, amarillas, rojas, tiros, a puerta, córners, faltas,
-    fueras de juego y cambios.
-  - *Goles y tarjetas* con minuto, jugador y equipo, filtrables por Todo / 1ª parte / 2ª parte.
-  - Posesión, tiros, faltas, córners, asistencias, público y estadio.
-- **Comparar** dos equipos de la misma liga (`#comparar`):
-  - Últimos 5, últimos 10 o toda la temporada; contra cualquier rival o solo sus
-    enfrentamientos directos (partidos de liga desde la 21/22); casa y fuera o
-    "A en casa · B fuera".
-  - Medias por partido de goles, córners, tiros a puerta, amarillas y faltas, con forma V/E/D.
-  - Resultados: victorias, empates y derrotas, marca primero, ambos marcan, portería a cero
-    y gana al descanso.
-  - Tablas "Más de X" (% y n/10) para 13 estadísticas a elegir; goles y tarjetas también
-    por 1ª y 2ª parte. Al pulsar un porcentaje sale el gráfico partido a partido.
-  - Jugadores clave (goles, tiros a puerta, amarillas) y ficha de cada jugador con sus
-    últimos 10 partidos.
-- **Clasificación** de las 5 ligas: PJ, G, E, P, GF, GC, DG, puntos y puntos por partido,
-  con zonas de Champions / Europa / descenso.
-- **Estadísticas del día**: goles, amarillas, rojas, tiros, córners y faltas (totales y por
-  partido), tabla por liga, tabla por partes, tabla agregada de jugadas por parte y
-  goleadores del día.
-- **Buscador** de equipos: posición, puntos, forma y diferencia de goles.
+La página principal (`index.html`, diseño "Golmetría") tiene cuatro secciones, para las cinco ligas:
+
+- **Comparar** (`#comparar`): dos equipos de la misma liga en sus últimos 5 o 10 partidos, en toda
+  la temporada o en sus enfrentamientos directos (desde la 21/22); casa y fuera o "A en casa · B fuera".
+  Medias de goles, córners, tiros a puerta, amarillas y faltas; resultados (V/E/D, marca primero,
+  ambos marcan, portería a cero, gana al descanso); tablas "Más de X" para 13 estadísticas, con
+  partido completo, 1ª parte y 2ª parte, y gráfico partido a partido al pulsar un porcentaje;
+  jugadores clave.
+- **Clasificación** (`#clasificacion`) calculada con los resultados de liga.
+- **Equipos** (`#equipo`): medias y puesto en la liga, estadística frente a la media de la liga,
+  lista de partidos y plantilla con las estadísticas de cada jugador.
+- **Jugadores** (`#jugadores`): ranking por goles, asistencias, tiros, tiros a puerta, faltas,
+  amarillas o minutos, con ficha de cada jugador (últimos 10 partidos y tablas "Más de X").
+
+`directo.html` es la versión anterior, con los **partidos en directo** de cada día (marcadores,
+alineaciones, jugadas por parte, clasificación y buscador), que consulta ESPN al momento.
+
+### Datos por partes
+
+Goles y tarjetas por parte salen de los minutos de cada gol y tarjeta. Córners, faltas y tiros
+por parte salen de las jugadas de ESPN, que solo están completas en la temporada actual: se guardan
+únicamente cuando la suma de las jugadas coincide con el total oficial del partido. Cuando falta
+el dato, la web lo dice y cuenta solo los partidos que lo tienen.
 
 ## Estructura
 
 ```
-index.html   estructura y pestañas
-styles.css   estilos (tema oscuro, responsive)
-app.js       lógica: fetch a ESPN, normalización, render y filtros
-compare.js   pestaña Comparar (lee los archivos de data/)
+index.html       página principal (Comparar, Clasificación, Equipos, Jugadores)
+web.css, web.js  estilos y lógica de la página principal (lee data/)
+directo.html     partidos en directo (versión anterior)
+styles.css, app.js  estilos y lógica de directo.html (consulta ESPN al momento)
 update-data.cjs  descarga diaria de ESPN → data/
-data/        <liga>.json (partidos de 6 temporadas) y <liga>-players.json (jugadores)
+data/            <liga>.json (partidos de 6 temporadas) y <liga>-players.json (jugadores)
 ```
 
 ## Datos diarios

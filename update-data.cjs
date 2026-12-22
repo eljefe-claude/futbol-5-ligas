@@ -5,6 +5,10 @@
 //                              (marcador, córners, faltas, tiros, tiros a puerta, posesión,
 //                              y goles y tarjetas con su minuto)
 //   data/<liga>-players.json   estadísticas de cada jugador en cada partido de la temporada actual
+//                              (con minutos jugados y posición según la plantilla de ESPN)
+// En los partidos de la temporada actual añade además córners, faltas y tiros de la 1ª parte
+// (c1, f1, sot1, sh1), sacados de las jugadas de ESPN. Solo se guardan si la suma de las jugadas
+// coincide con el total oficial del partido.
 //   data/index.json            fecha de actualización y resumen
 //
 // Es incremental: lo que ya está en data/ no se vuelve a descargar. La primera vez tarda
@@ -123,6 +127,20 @@ const POS = p => {
   return 'DEL';
 };
 
+const ROSTER_POS = { G: 'POR', D: 'DEF', M: 'MED', F: 'DEL' };
+
+// minutos jugados a partir de los cambios y de la roja ("63'", "90'+2'")
+function minutes(p) {
+  const at = x => parseInt(x.clock?.displayValue, 10) || 0;
+  const subs = (p.plays ?? []).filter(x => x.substitution).map(at);
+  const red = (p.plays ?? []).find(x => x.redCard);
+  const inn = p.starter ? 0 : (subs[0] ?? 90);
+  let out = 90;
+  if (p.subbedOut) out = (p.starter ? subs[0] : subs[1]) ?? 90;
+  if (red) out = Math.min(out, at(red));
+  return Math.max(1, out - inn);
+}
+
 // Estadísticas de cada jugador desde el summary
 function parsePlayers(sum, info) {
   const out = {};
@@ -137,11 +155,42 @@ function parsePlayers(sum, info) {
       for (const x of p.stats ?? []) s[x.name] = Number(x.value) || 0;
       const pos = POS(p.position?.abbreviation);
       if (!info[id] || (pos && !info[id][1])) info[id] = [p.athlete.displayName ?? '', pos, p.jersey ?? '', String(r.team?.id ?? '')];
-      // [id, titular, goles, asistencias, tiros, tiros a puerta, faltas, amarillas, rojas]
-      out[side].push([id, p.starter ? 1 : 0, s.totalGoals || 0, s.goalAssists || 0, s.totalShots || 0, s.shotsOnTarget || 0, s.foulsCommitted || 0, s.yellowCards || 0, s.redCards || 0]);
+      // [id, titular, goles, asistencias, tiros, tiros a puerta, faltas, amarillas, rojas, minutos]
+      out[side].push([id, p.starter ? 1 : 0, s.totalGoals || 0, s.goalAssists || 0, s.totalShots || 0, s.shotsOnTarget || 0, s.foulsCommitted || 0, s.yellowCards || 0, s.redCards || 0, minutes(p)]);
     }
   }
   return out.h && out.a ? out : null;
+}
+
+// Córners, faltas y tiros de la 1ª parte a partir de las jugadas (play-by-play) del partido.
+// Devuelve false si no se pudo descargar (se reintenta otro día).
+async function halfStats(lg, m) {
+  let items = [];
+  for (let p = 1; p <= 5; p++) {
+    const j = await get(`https://sports.core.api.espn.com/v2/sports/soccer/leagues/${lg}/events/${m.id}/competitions/${m.id}/plays?limit=1000&page=${p}`);
+    if (!j) return false;
+    items = items.concat(j.items ?? []);
+    if (p >= (j.pageCount ?? 1)) break;
+  }
+  if (items.length < 400) return true; // sin jugadas detalladas para este partido
+  const z = () => ({ c: [0, 0], f: [0, 0], sot: [0, 0], sh: [0, 0] });
+  const o = { h: z(), a: z() };
+  for (const it of items) {
+    const tid = /teams\/(\d+)/.exec(it.team?.$ref ?? '')?.[1];
+    const s = tid === m.h ? 'h' : tid === m.a ? 'a' : null;
+    if (!s) continue;
+    const t = it.type?.type ?? '', p = it.period?.number === 1 ? 0 : 1;
+    const goal = !!it.scoringPlay && !/own/i.test(t);
+    if (t === 'corner-awarded') o[s].c[p]++;
+    if (t === 'foul' || t === 'handball') o[s].f[p]++;
+    if (t === 'shot-on-target' || goal) o[s].sot[p]++;
+    if (goal || t.startsWith('shot-')) o[s].sh[p]++;
+  }
+  for (const s of ['h', 'a']) for (const k of ['c', 'f', 'sot', 'sh']) {
+    const box = m[s + 's'][k];
+    if (box != null && o[s][k][0] + o[s][k][1] === box) m[s + 's'][k + '1'] = o[s][k][0];
+  }
+  return true;
 }
 
 async function updateLeague(lg) {
@@ -188,13 +237,16 @@ async function updateLeague(lg) {
   }
 
   const matches = [...have.values()].sort((a, b) => a.d.localeCompare(b.d));
+  const noHalf = matches.filter(m => m.s === season && !m.hp);
+  await pool(noHalf, 6, async m => { if (await halfStats(lg.id, m)) m.hp = 1; });
   const changed = writeIfChanged(`${lg.id}.json`, {
     league: lg.id, name: lg.name, season, updated: new Date().toISOString(),
     current: cur.map(t => String(t.id)), teams, backfilled: [...backfilled].sort(), matches,
   }, read(`${lg.id}.json`));
 
   // jugadores: solo temporada actual
-  const pf = read(`${lg.id}-players.json`) ?? {};
+  let pf = read(`${lg.id}-players.json`) ?? {};
+  if (pf.v !== 3) pf = {}; // formato anterior: se vuelve a descargar
   const info = pf.info ?? {};
   const lines = pf.matches ?? {};
   const todo = matches.filter(m => m.s === season && !lines[m.id]);
@@ -204,10 +256,21 @@ async function updateLeague(lg) {
     if (p) lines[m.id] = p;
   });
   for (const id of Object.keys(lines)) if (!have.has(id) || have.get(id).s !== season) delete lines[id];
-  writeIfChanged(`${lg.id}-players.json`, { league: lg.id, season, info, matches: lines }, read(`${lg.id}-players.json`));
+  // posición y equipo actual según la plantilla oficial
+  const rosters = await pool(cur, 6, t => get(`${BASE}/${lg.id}/teams/${t.id}/roster`));
+  rosters.forEach((r, i) => {
+    for (const a of r?.athletes ?? []) {
+      const id = String(a.id), pos = ROSTER_POS[a.position?.abbreviation];
+      if (!info[id]) continue;
+      if (pos) info[id][1] = pos;
+      if (a.jersey) info[id][2] = a.jersey;
+      info[id][3] = String(cur[i].id);
+    }
+  });
+  writeIfChanged(`${lg.id}-players.json`, { v: 3, league: lg.id, season, info, matches: lines }, read(`${lg.id}-players.json`));
 
   console.error(`${lg.name}: ${matches.length} partidos (${matches.filter(m => m.s === season).length} esta temporada), ` +
-    `${todo.length} resúmenes nuevos, ${requests - r0} peticiones, ${Math.round((Date.now() - t0) / 1000)} s${changed ? '' : ' (sin cambios)'}`);
+    `${todo.length} resúmenes nuevos, ${noHalf.length} con jugadas nuevas, ${requests - r0} peticiones, ${Math.round((Date.now() - t0) / 1000)} s${changed ? '' : ' (sin cambios)'}`);
   return { id: lg.id, name: lg.name, season, matches: matches.length };
 }
 

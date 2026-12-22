@@ -3,78 +3,28 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Fútbol 5 Ligas · Estadísticas en directo</title>
-<link rel="stylesheet" href="styles.css">
+<title>Golmetría · estadísticas de las 5 grandes ligas</title>
+<meta name="description" content="Compara equipos de LaLiga, Premier League, Bundesliga, Serie A y Ligue 1: goles, córners, tarjetas, faltas y tiros a puerta, con tablas Más de X y gráficos partido a partido.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@600;700&family=Barlow:wght@400;500;600;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="web.css">
 </head>
 <body>
-<header class="topbar">
-  <div class="brand">
-    <span class="ball">⚽</span>
-    <div>
-      <h1>Fútbol · 5 Ligas</h1>
-      <p class="tag">Datos de ESPN · LaLiga, Premier, Serie A, Bundesliga, Ligue 1</p>
-    </div>
-  </div>
-  <div class="topbar-actions">
-    <div class="datebox">
-      <label for="dateInput" class="sr">Fecha</label>
-      <input type="date" id="dateInput">
-      <button class="btn ghost" id="todayBtn">Hoy</button>
-    </div>
-    <button class="btn" id="refreshBtn">Actualizar</button>
-  </div>
+<header class="top">
+ <div class="wrap">
+  <a class="brand" href="#comparar"><svg width="32" height="32" viewBox="0 0 32 32" aria-hidden="true"><rect x="2" y="6" width="28" height="20" rx="3" fill="none" stroke="#fff" stroke-width="2.5"/><path d="M16 6v20" stroke="#fff" stroke-width="2"/><circle cx="16" cy="16" r="4.5" fill="none" stroke="#ffd23f" stroke-width="2.5"/></svg>Golmetría</a>
+  <nav class="views" id="views" aria-label="Secciones">
+   <a href="#comparar">Comparar</a><a href="#clasificacion">Clasificación</a><a href="#equipo">Equipos</a><a href="#jugadores">Jugadores</a>
+  </nav>
+  <a class="live" href="directo.html">En directo</a>
+  <div class="lgs" id="lgs" role="group" aria-label="Liga"></div>
+ </div>
 </header>
-
-<nav class="tabs" id="tabs">
-  <button class="tab active" data-view="partidos">Partidos</button>
-  <button class="tab" data-view="comparar">Comparar</button>
-  <button class="tab" data-view="clasificacion">Clasificación</button>
-  <button class="tab" data-view="estadisticas">Estadísticas</button>
-  <button class="tab" data-view="buscador">Buscador</button>
-</nav>
-
-<main>
-  <section class="view active" id="view-partidos">
-    <div class="livebar" id="liveBar"></div>
-    <div class="league-filter" id="leagueFilter"></div>
-    <div id="matches"></div>
-  </section>
-
-  <section class="view" id="view-comparar">
-    <div id="cmpRoot"></div>
-  </section>
-
-  <section class="view" id="view-clasificacion">
-    <div class="league-filter" id="leagueFilterTable"></div>
-    <div id="tableWrap"></div>
-  </section>
-
-  <section class="view" id="view-estadisticas">
-    <div class="league-filter" id="leagueFilterStats"></div>
-    <div id="statsWrap"></div>
-  </section>
-
-  <section class="view" id="view-buscador">
-    <div class="search-row">
-      <input type="search" id="searchInput" placeholder="Busca un equipo (p. ej. Barcelona, Arsenal, Bayern)…">
-      <span class="hint" id="searchHint"></span>
-    </div>
-    <div id="searchResults"></div>
-  </section>
-</main>
-
-<footer class="foot">
-  <p>Datos en vivo de la API pública de ESPN, con refresco automático mientras la página está abierta.
-  Los números son los que publica la fuente.</p>
-</footer>
-
-<div class="modal" id="modal" hidden>
-  <div class="modal-card" id="modalCard"></div>
-</div>
-
-<dialog class="cmp-dlgbox" id="cmpDlg" aria-label="Ficha del jugador"></dialog>
-
-<script src="app.js"></script>
-<script src="compare.js"></script>
+<p class="note"><span class="wrap" style="display:block" id="note">Datos reales de ESPN.</span></p>
+<main id="app"><p class="wrap loading mut">Cargando estadísticas…</p></main>
+<div id="tip" role="tooltip" hidden></div>
+<dialog id="dlg" aria-label="Ficha del jugador"></dialog>
+<script src="web.js"></script>
 </body>
 </html>
