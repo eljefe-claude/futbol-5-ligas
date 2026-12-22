@@ -27,6 +27,7 @@
 
 <nav class="tabs" id="tabs">
   <button class="tab active" data-view="partidos">Partidos</button>
+  <button class="tab" data-view="comparar">Comparar</button>
   <button class="tab" data-view="clasificacion">Clasificación</button>
   <button class="tab" data-view="estadisticas">Estadísticas</button>
   <button class="tab" data-view="buscador">Buscador</button>
@@ -37,6 +38,10 @@
     <div class="livebar" id="liveBar"></div>
     <div class="league-filter" id="leagueFilter"></div>
     <div id="matches"></div>
+  </section>
+
+  <section class="view" id="view-comparar">
+    <div id="cmpRoot"></div>
   </section>
 
   <section class="view" id="view-clasificacion">
@@ -67,6 +72,9 @@
   <div class="modal-card" id="modalCard"></div>
 </div>
 
+<dialog class="cmp-dlgbox" id="cmpDlg" aria-label="Ficha del jugador"></dialog>
+
 <script src="app.js"></script>
+<script src="compare.js"></script>
 </body>
 </html>

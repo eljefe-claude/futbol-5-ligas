@@ -21,6 +21,17 @@ y `sports.core.api.espn.com`). No hace falta clave ni registro.
     fueras de juego y cambios.
   - *Goles y tarjetas* con minuto, jugador y equipo, filtrables por Todo / 1ª parte / 2ª parte.
   - Posesión, tiros, faltas, córners, asistencias, público y estadio.
+- **Comparar** dos equipos de la misma liga (`#comparar`):
+  - Últimos 5, últimos 10 o toda la temporada; contra cualquier rival o solo sus
+    enfrentamientos directos (partidos de liga desde la 21/22); casa y fuera o
+    "A en casa · B fuera".
+  - Medias por partido de goles, córners, tiros a puerta, amarillas y faltas, con forma V/E/D.
+  - Resultados: victorias, empates y derrotas, marca primero, ambos marcan, portería a cero
+    y gana al descanso.
+  - Tablas "Más de X" (% y n/10) para 13 estadísticas a elegir; goles y tarjetas también
+    por 1ª y 2ª parte. Al pulsar un porcentaje sale el gráfico partido a partido.
+  - Jugadores clave (goles, tiros a puerta, amarillas) y ficha de cada jugador con sus
+    últimos 10 partidos.
 - **Clasificación** de las 5 ligas: PJ, G, E, P, GF, GC, DG, puntos y puntos por partido,
   con zonas de Champions / Europa / descenso.
 - **Estadísticas del día**: goles, amarillas, rojas, tiros, córners y faltas (totales y por
@@ -34,7 +45,17 @@ y `sports.core.api.espn.com`). No hace falta clave ni registro.
 index.html   estructura y pestañas
 styles.css   estilos (tema oscuro, responsive)
 app.js       lógica: fetch a ESPN, normalización, render y filtros
+compare.js   pestaña Comparar (lee los archivos de data/)
+update-data.cjs  descarga diaria de ESPN → data/
+data/        <liga>.json (partidos de 6 temporadas) y <liga>-players.json (jugadores)
 ```
+
+## Datos diarios
+
+La tarea de GitHub Actions `.github/workflows/update-data.yml` ejecuta cada día
+`node update-data.cjs 5`, que guarda en `data/` la temporada actual y las 5 anteriores de
+cada liga. Es incremental: solo descarga los partidos nuevos (unos segundos). Se puede
+lanzar a mano desde la pestaña **Actions → Actualizar datos de ESPN → Run workflow**.
 
 ## Cómo usarla
 

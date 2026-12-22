@@ -1,181 +1,223 @@
-// Genera futbol-app/data/teams.json: últimos partidos por equipo con estadísticas,
-// goles y tarjetas con minuto, para comparar equipos en la web.
+// update-data.cjs — descarga de ESPN los datos que usa la sección "Comparar".
+//
+// Genera, por cada liga:
+//   data/<liga>.json          partidos jugados de la temporada actual y de las N anteriores
+//                              (marcador, córners, faltas, tiros, tiros a puerta, posesión,
+//                              y goles y tarjetas con su minuto)
+//   data/<liga>-players.json   estadísticas de cada jugador en cada partido de la temporada actual
+//   data/index.json            fecha de actualización y resumen
+//
+// Es incremental: lo que ya está en data/ no se vuelve a descargar. La primera vez tarda
+// unos minutos (temporadas anteriores); después solo baja los partidos nuevos.
+//
+// Uso: node update-data.cjs [temporadasAnteriores=5]
+'use strict';
 const fs = require('fs');
+const path = require('path');
+
 const LEAGUES = [
-  {id:'eng.1', name:'Premier League'},
-  {id:'esp.1', name:'LaLiga'},
-  {id:'ita.1', name:'Serie A'},
-  {id:'ger.1', name:'Bundesliga'},
-  {id:'fra.1', name:'Ligue 1'},
+  { id: 'eng.1', name: 'Premier League' },
+  { id: 'esp.1', name: 'LaLiga' },
+  { id: 'ita.1', name: 'Serie A' },
+  { id: 'ger.1', name: 'Bundesliga' },
+  { id: 'fra.1', name: 'Ligue 1' },
 ];
-const UA = {'User-Agent':'Mozilla/5.0','Accept':'application/json'};
+const PAST = Number(process.argv[2] ?? 5);
+const OUT = path.join(__dirname, 'data');
+const BASE = 'https://site.api.espn.com/apis/site/v2/sports/soccer';
+const HEADERS = { 'User-Agent': 'Mozilla/5.0 (futbol-5-ligas)', 'Accept': 'application/json' };
 
-async function get(url){
-  for(let i=0;i<3;i++){
-    try{
-      const r = await fetch(url,{headers:UA});
-      if(!r.ok) throw new Error('HTTP '+r.status);
+let requests = 0;
+async function get(url) {
+  for (let i = 0; i < 4; i++) {
+    try {
+      requests++;
+      const r = await fetch(url, { headers: HEADERS });
+      if (r.status === 404 || r.status === 400) return null;
+      if (!r.ok) throw new Error('HTTP ' + r.status);
       return await r.json();
-    }catch(e){ if(i===2) throw e; await new Promise(r=>setTimeout(r,600)); }
+    } catch (e) {
+      if (i === 3) { console.error('  fallo', url, e.message); return null; }
+      await new Promise(res => setTimeout(res, 800 * (i + 1)));
+    }
   }
 }
-
-async function teamSchedule(lg, teamId, season){
-  const j = await get(`https://site.api.espn.com/apis/site/v2/sports/soccer/${lg}/teams/${teamId}/schedule?season=${season}`);
-  return j.events ?? [];
-}
-
-function compStats(comp){
-  const out = {};
-  for(const c of comp.competitors ?? []){
-    out[c.homeAway] = Object.fromEntries((c.statistics ?? []).map(s=>[s.name, s.displayValue]));
-  }
+async function pool(items, n, fn) {
+  const out = new Array(items.length);
+  let next = 0;
+  await Promise.all(Array.from({ length: Math.min(n, items.length) }, async () => {
+    while (next < items.length) { const i = next++; out[i] = await fn(items[i], i); }
+  }));
   return out;
 }
-
-function summaryStats(sum, teamId){
-  const teams = sum.boxscore?.teams ?? [];
-  const mine = teams.find(t=>String(t.team?.id)===String(teamId));
-  const other = teams.find(t=>String(t.team?.id)!==String(teamId));
-  const pick = t => Object.fromEntries((t?.statistics ?? []).map(x=>[x.name, x.displayValue]));
-  return { mine: pick(mine), other: pick(other) };
+const read = f => { try { return JSON.parse(fs.readFileSync(path.join(OUT, f), 'utf8')); } catch { return null; } };
+const write = (f, d) => fs.writeFileSync(path.join(OUT, f), JSON.stringify(d));
+// solo reescribe el archivo si los datos han cambiado (sin contar la fecha), para no hacer commits vacíos
+function writeIfChanged(f, d, prev) {
+  const strip = o => JSON.stringify({ ...o, updated: undefined });
+  if (prev && strip(prev) === strip(d)) return false;
+  write(f, d); return true;
 }
+const ymd = (iso, shift = 0) => {
+  const d = new Date(iso.slice(0, 10) + 'T12:00:00Z');
+  d.setUTCDate(d.getUTCDate() + shift);
+  return d.toISOString().slice(0, 10).replace(/-/g, '');
+};
+const num = v => { const n = Number(v); return Number.isFinite(n) ? n : null; };
+const done = ev => { const t = ev.competitions?.[0]?.status?.type ?? ev.status?.type ?? {}; return !!t.completed; };
 
-function scoreOf(c){
-  if(c == null) return null;
-  if(typeof c === 'number') return c;
-  if(typeof c === 'string') return Number(c);
-  if(typeof c === 'object') return c.value != null ? Number(c.value) : (c.displayValue != null ? Number(c.displayValue) : null);
-  return null;
+// "45'+2'" -> parte 1, "90'+5'" -> parte 2, "61'" -> parte 2
+function half(clock) {
+  const m = /^(\d+)/.exec(clock ?? '');
+  return m && Number(m[1]) <= 45 ? 1 : 2;
 }
+const cleanMin = c => String(c ?? '').replace(/'/g, '').trim();
 
-function matchSummary(ev, teamId){
-  const comp = ev.competitions?.[0] ?? {};
-  const home = comp.competitors?.find(c=>c.homeAway==='home') ?? {};
-  const away = comp.competitors?.find(c=>c.homeAway==='away') ?? {};
-  const st = comp.status?.type ?? {};
-  const details = comp.details ?? [];
-  const side = id => id === home.team?.id ? 'home' : 'away';
-  const mySide = String(home.team?.id) === String(teamId) ? 'home' : 'away';
-  const oppSide = mySide === 'home' ? 'away' : 'home';
-  const my = mySide === 'home' ? home : away;
-  const opp = oppSide === 'home' ? home : away;
-  const goals = details.filter(d=>d.scoringPlay).map(d=>({
-    min: d.clock?.displayValue ?? '',
-    team: side(d.team?.id),
-    own: !!d.ownGoal,
-    penalty: !!d.penaltyKick,
-    player: d.athletes?.[0]?.athlete?.displayName ?? '',
-  }));
-  const cards = details.filter(d=>d.yellowCard||d.redCard).map(d=>({
-    min: d.clock?.displayValue ?? '',
-    team: side(d.team?.id),
-    yellow: !!d.yellowCard,
-    red: !!d.redCard,
-    player: d.athletes?.[0]?.athlete?.displayName ?? '',
-  }));
-  const stats = compStats(comp);
-  const s = (sideKey, name) => Number(stats[sideKey]?.[name] ?? 0) || 0;
+function teamInfo(t) {
   return {
-    id: ev.id,
-    date: ev.date,
-    league: ev.league?.abbreviation ?? '',
-    status: st.state ?? '',
-    completed: !!st.completed,
-    home: { id: home.team?.id, name: home.team?.displayName, score: scoreOf(home.score) },
-    away: { id: away.team?.id, name: away.team?.displayName, score: scoreOf(away.score) },
-    forTeam: mySide,
-    gf: scoreOf(my.score),
-    ga: scoreOf(opp.score),
-    result: (scoreOf(my.score) != null && scoreOf(opp.score) != null)
-      ? (scoreOf(my.score) > scoreOf(opp.score) ? 'W' : scoreOf(my.score) < scoreOf(opp.score) ? 'L' : 'D') : '?',
-    stats: {}, oppStats: {}, goals, cards,
+    n: t.displayName ?? t.name ?? '', s: t.shortDisplayName ?? t.displayName ?? '',
+    a: t.abbreviation ?? '', c: t.color ? '#' + t.color : '', c2: t.alternateColor ? '#' + t.alternateColor : '',
+    logo: t.logo ?? t.logos?.[0]?.href ?? '',
   };
 }
 
-(async ()=>{
-  const season = Number(process.argv[2] ?? 2026);
-  const limit = Number(process.argv[3] ?? 10);
-  const out = { generatedAt: new Date().toISOString(), season, leagues: [], teams: {} };
-  for(const lg of LEAGUES){
-    let teams = [];
-    try{
-      const t = await get(`https://site.api.espn.com/apis/site/v2/sports/soccer/${lg.id}/teams`);
-      teams = (t.sports?.[0]?.leagues?.[0]?.teams ?? []).map(x=>x.team ?? x);
-    }catch(e){ console.error('teams', lg.id, e.message); }
-    out.leagues.push({id:lg.id, name:lg.name, teams: teams.length});
-    for(const tm of teams){
-      const key = `${lg.id}:${tm.id}`;
-      try{
-        const evs = await teamSchedule(lg.id, tm.id, season);
-        const played = evs.filter(e=>e.competitions?.[0]?.status?.type?.state === 'post').slice(-limit).reverse();
-        const matches = [];
-        for(const e of played){
-          let m = matchSummary(e, tm.id);
-          try{
-            const sum = await get(`https://site.api.espn.com/apis/site/v2/sports/soccer/${lg.id}/summary?event=${e.id}`);
-            const {mine, other} = summaryStats(sum, tm.id);
-            const n = (o,k) => Number(o?.[k] ?? 0) || 0;
-            m.stats = {
-              possession: n(mine,'possessionPct'), shots: n(mine,'totalShots'), onTarget: n(mine,'shotsOnTarget'),
-              corners: n(mine,'wonCorners'), fouls: n(mine,'foulsCommitted'),
-              yellow: n(mine,'yellowCards'), red: n(mine,'redCards'), offsides: n(mine,'offsides'),
-              saves: n(mine,'saves'), passPct: n(mine,'passPct'), passes: n(mine,'totalPasses'),
-            };
-            m.oppStats = {
-              possession: n(other,'possessionPct'), shots: n(other,'totalShots'), onTarget: n(other,'shotsOnTarget'),
-              corners: n(other,'wonCorners'), fouls: n(other,'foulsCommitted'),
-              yellow: n(other,'yellowCards'), red: n(other,'redCards'), saves: n(other,'saves'),
-            };
-            // goles y tarjetas con minuto desde el header (summary)
-            const det = sum.header?.competitions?.[0]?.details ?? [];
-            if(det.length){
-              const goles = det.filter(d=>d.scoringPlay).map(d=>({
-                min: d.clock?.displayValue ?? '', team: String(d.team?.id)===String(tm.id) ? 'my' : 'opp',
-                own: !!d.ownGoal, penalty: !!d.penaltyKick,
-                player: d.participants?.[0]?.athlete?.displayName ?? d.athletes?.[0]?.athlete?.displayName ?? '',
-              }));
-              const tarjetas = det.filter(d=>d.yellowCard||d.redCard).map(d=>({
-                min: d.clock?.displayValue ?? '', team: String(d.team?.id)===String(tm.id) ? 'my' : 'opp',
-                yellow: !!d.yellowCard, red: !!d.redCard,
-                player: d.participants?.[0]?.athlete?.displayName ?? d.athletes?.[0]?.athlete?.displayName ?? '',
-              }));
-              if(goles.length) m.goals = goles;
-              if(tarjetas.length) m.cards = tarjetas;
-            }
-            // las tarjetas (y los goles que falten) vienen mejor en keyEvents
-            const ke = sum.keyEvents ?? [];
-            if(ke.length){
-              const teamIdOf = t => String(t?.id ?? '');
-              const g2 = ke.filter(e=>e.scoringPlay).map(e=>({
-                min: e.clock?.displayValue ?? '', team: teamIdOf(e.team)===String(tm.id) ? 'my' : 'opp',
-                own: !!e.ownGoal, penalty: !!e.penaltyKick,
-                player: e.participants?.[0]?.athlete?.displayName ?? '',
-              }));
-              const c2 = ke.filter(e=>/yellow-card|red-card/i.test(e.type?.type ?? '')).map(e=>({
-                min: e.clock?.displayValue ?? '', team: teamIdOf(e.team)===String(tm.id) ? 'my' : 'opp',
-                yellow: /yellow/i.test(e.type?.type ?? ''), red: /red/i.test(e.type?.type ?? ''),
-                player: e.participants?.[0]?.athlete?.displayName ?? '',
-              }));
-              if(g2.length) m.goals = g2;
-              if(c2.length) m.cards = c2;
-            }
-          }catch(err){ /* sin resumen: se queda con marcador */ }
-          matches.push(m);
-        }
-        out.teams[key] = {
-          id: String(tm.id), name: tm.displayName, short: tm.shortDisplayName,
-          logo: tm.logos?.[0]?.href ?? '', league: lg.id, leagueName: lg.name,
-          matches,
-        };
-      }catch(e){
-        console.error('equipo', key, e.message);
-        out.teams[key] = { id:String(tm.id), name:tm.displayName, short:tm.shortDisplayName, logo:'', league:lg.id, leagueName:lg.name, matches:[] };
-      }
-    }
-    console.error('ligas hechas:', lg.name);
+// Un partido del scoreboard -> registro compacto
+function parseEvent(ev, season, teams) {
+  const c = ev.competitions?.[0];
+  if (!c || !done(ev)) return null;
+  const H = c.competitors?.find(x => x.homeAway === 'home');
+  const A = c.competitors?.find(x => x.homeAway === 'away');
+  if (!H || !A) return null;
+  for (const x of [H, A]) if (!teams[x.team.id]) teams[x.team.id] = teamInfo(x.team);
+  const st = x => {
+    const o = {};
+    for (const s of x.statistics ?? []) o[s.name] = s.displayValue;
+    return { c: num(o.wonCorners), f: num(o.foulsCommitted), sot: num(o.shotsOnTarget), sh: num(o.totalShots), pos: num(o.possessionPct) };
+  };
+  const hg = num(H.score?.value ?? H.score), ag = num(A.score?.value ?? A.score);
+  // eventos: [lado, tipo, parte, minuto]  tipo: G gol, P penalti, O en propia, Y amarilla, R roja
+  const ev2 = [];
+  for (const d of c.details ?? []) {
+    const side = String(d.team?.id) === String(H.team.id) ? 'h' : String(d.team?.id) === String(A.team.id) ? 'a' : null;
+    if (!side) continue;
+    const clock = d.clock?.displayValue;
+    if (d.scoringPlay) ev2.push([side, d.ownGoal ? 'O' : d.penaltyKick ? 'P' : 'G', half(clock), cleanMin(clock)]);
+    else if (d.redCard) ev2.push([side, 'R', half(clock), cleanMin(clock)]);
+    else if (d.yellowCard) ev2.push([side, 'Y', half(clock), cleanMin(clock)]);
   }
-  fs.mkdirSync('futbol-app/data', {recursive:true});
-  fs.writeFileSync('futbol-app/data/teams.json', JSON.stringify(out));
-  console.error('equipos:', Object.keys(out.teams).length, '| partidos:', Object.values(out.teams).reduce((n,t)=>n+t.matches.length,0));
+  // En algunos partidos ESPN asigna el gol en propia puerta al equipo que lo marca: se corrige
+  // comprobando que el número de goles por lado coincide con el marcador.
+  const goals = s => ev2.filter(e => e[0] === s && 'GPO'.includes(e[1])).length;
+  if ((goals('h') !== hg || goals('a') !== ag) && ev2.some(e => e[1] === 'O')) {
+    for (const e of ev2) if (e[1] === 'O') e[0] = e[0] === 'h' ? 'a' : 'h';
+  }
+  return { id: String(ev.id), d: ev.date, s: season, h: String(H.team.id), a: String(A.team.id), hg, ag, hs: st(H), as: st(A), ev: ev2 };
+}
+
+const POS = p => {
+  const a = String(p ?? '').toUpperCase();
+  if (!a || a === 'SUB') return '';
+  if (a === 'G' || a === 'GK') return 'POR';
+  if (a === 'D' || a.startsWith('CD') || /^(L|R)?B$|WB/.test(a)) return 'DEF';
+  if (a.includes('M')) return 'MED';
+  return 'DEL';
+};
+
+// Estadísticas de cada jugador desde el summary
+function parsePlayers(sum, info) {
+  const out = {};
+  for (const r of sum?.rosters ?? []) {
+    const side = r.homeAway === 'home' ? 'h' : 'a';
+    out[side] = [];
+    for (const p of r.roster ?? []) {
+      if (!p.starter && !p.subbedIn) continue;
+      const id = String(p.athlete?.id ?? '');
+      if (!id) continue;
+      const s = {};
+      for (const x of p.stats ?? []) s[x.name] = Number(x.value) || 0;
+      const pos = POS(p.position?.abbreviation);
+      if (!info[id] || (pos && !info[id][1])) info[id] = [p.athlete.displayName ?? '', pos, p.jersey ?? '', String(r.team?.id ?? '')];
+      // [id, titular, goles, asistencias, tiros, tiros a puerta, faltas, amarillas, rojas]
+      out[side].push([id, p.starter ? 1 : 0, s.totalGoals || 0, s.goalAssists || 0, s.totalShots || 0, s.shotsOnTarget || 0, s.foulsCommitted || 0, s.yellowCards || 0, s.redCards || 0]);
+    }
+  }
+  return out.h && out.a ? out : null;
+}
+
+async function updateLeague(lg) {
+  const t0 = Date.now(), r0 = requests;
+  const prev = read(`${lg.id}.json`) ?? {};
+  const have = new Map((prev.matches ?? []).map(m => [m.id, m]));
+  const teams = prev.teams ?? {};
+  const backfilled = new Set(prev.backfilled ?? []);
+
+  const tj = await get(`${BASE}/${lg.id}/teams`);
+  const cur = (tj?.sports?.[0]?.leagues?.[0]?.teams ?? []).map(x => x.team);
+  if (!cur.length) throw new Error('sin equipos');
+  for (const t of cur) teams[t.id] = teamInfo(t);
+
+  // temporada actual según ESPN
+  const probe = await get(`${BASE}/${lg.id}/teams/${cur[0].id}/schedule`);
+  const season = probe?.season?.year ?? new Date().getFullYear();
+  const seasons = [];
+  for (let y = season - PAST; y <= season; y++) seasons.push(y);
+
+  for (const y of seasons) {
+    if (y < season && backfilled.has(y)) continue;
+    const scheds = await pool(cur, 6, t => get(`${BASE}/${lg.id}/teams/${t.id}/schedule?season=${y}`));
+    const want = new Map(); // id -> fecha
+    for (const sc of scheds) for (const e of sc?.events ?? []) if (done(e) && !have.has(String(e.id))) want.set(String(e.id), e.date);
+    if (want.size) {
+      const byDate = async (dates) => {
+        await pool([...dates], 6, async d => {
+          const sb = await get(`${BASE}/${lg.id}/scoreboard?dates=${d}`);
+          for (const e of sb?.events ?? []) {
+            const id = String(e.id);
+            if (have.has(id)) continue;
+            const m = parseEvent(e, y, teams);
+            if (m) { have.set(id, m); want.delete(id); }
+          }
+        });
+      };
+      await byDate(new Set([...want.values()].map(d => ymd(d))));
+      // los que no aparecen en su fecha (zona horaria): se prueba el día de antes y el de después
+      if (want.size) await byDate(new Set([...want.values()].flatMap(d => [ymd(d, -1), ymd(d, 1)])));
+      if (want.size) console.error(`  ${lg.id} ${y}: ${want.size} partidos sin datos (otras competiciones o aplazados)`);
+    }
+    if (y < season) backfilled.add(y);
+  }
+
+  const matches = [...have.values()].sort((a, b) => a.d.localeCompare(b.d));
+  const changed = writeIfChanged(`${lg.id}.json`, {
+    league: lg.id, name: lg.name, season, updated: new Date().toISOString(),
+    current: cur.map(t => String(t.id)), teams, backfilled: [...backfilled].sort(), matches,
+  }, read(`${lg.id}.json`));
+
+  // jugadores: solo temporada actual
+  const pf = read(`${lg.id}-players.json`) ?? {};
+  const info = pf.info ?? {};
+  const lines = pf.matches ?? {};
+  const todo = matches.filter(m => m.s === season && !lines[m.id]);
+  await pool(todo, 6, async m => {
+    const sum = await get(`${BASE}/${lg.id}/summary?event=${m.id}`);
+    const p = parsePlayers(sum, info);
+    if (p) lines[m.id] = p;
+  });
+  for (const id of Object.keys(lines)) if (!have.has(id) || have.get(id).s !== season) delete lines[id];
+  writeIfChanged(`${lg.id}-players.json`, { league: lg.id, season, info, matches: lines }, read(`${lg.id}-players.json`));
+
+  console.error(`${lg.name}: ${matches.length} partidos (${matches.filter(m => m.s === season).length} esta temporada), ` +
+    `${todo.length} resúmenes nuevos, ${requests - r0} peticiones, ${Math.round((Date.now() - t0) / 1000)} s${changed ? '' : ' (sin cambios)'}`);
+  return { id: lg.id, name: lg.name, season, matches: matches.length };
+}
+
+(async () => {
+  fs.mkdirSync(OUT, { recursive: true });
+  const leagues = [];
+  for (const lg of LEAGUES) {
+    try { leagues.push(await updateLeague(lg)); }
+    catch (e) { console.error('ERROR', lg.id, e.message); process.exitCode = 1; }
+  }
+  write('index.json', { updated: new Date().toISOString(), leagues });
+  console.error(`Total: ${requests} peticiones`);
 })();
