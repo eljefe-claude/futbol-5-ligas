@@ -71,12 +71,14 @@ La página principal (`index.html`, diseño "Golmetría") tiene estas secciones:
   sus enfrentamientos directos; casa y fuera o "A en casa · B fuera"; **solo esta competición o todas
   las competiciones** (en las copas, por defecto todas). Medias de goles, córners, tiros a puerta,
   amarillas y faltas; resultados (V/E/D, marca primero, ambos marcan, portería a cero, gana al
-  descanso); 13 estadísticas en recuadros (tres por fila en ordenador y tableta) con partido completo,
+  descanso); 14 estadísticas en recuadros (tres por fila en ordenador y tableta) con partido completo,
   1ª parte y 2ª parte, cada una con una pestaña arriba a la derecha para verla como **Porcentajes**
   (tabla "Más de X") o como **Gráfica** partido a partido (con el escudo del rival bajo cada barra), y
   con su propio selector de **últimos 5, últimos 10 o temporada**, que cambia solo ese recuadro (el
   selector de arriba vuelve a poner todos igual). Al pulsar un porcentaje se abre su gráfica; en la
-  gráfica se elige la línea (+0,5, +1,5…) y se ve su porcentaje. Debajo, **todos los jugadores** de los
+  gráfica se elige la línea (+0,5, +1,5…) y se ve su porcentaje. **Córners ganados** dice en cuántos
+  partidos tuvo cada equipo más córners que su rival, los mismos o menos (también por partes); su
+  gráfica enseña la diferencia de córners de cada partido, hacia arriba o hacia abajo. Debajo, **todos los jugadores** de los
   dos equipos (ver «Jugadores»). Arriba, los próximos partidos de la competición: al pulsar uno
   se comparan sus dos equipos.
 - **Directo** (`#directo`, botón rojo de arriba): los partidos de cada día de todas las competiciones,

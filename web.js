@@ -14,6 +14,7 @@ const f1 = v => v.toLocaleString('es-ES', { minimumFractionDigits: 1, maximumFra
 const pct = (k, n) => n ? Math.round(100 * k / n) : 0;
 const lum = h => { if (!/^#[0-9a-f]{6}$/i.test(h)) return .2; const c = [1, 3, 5].map(i => parseInt(h.slice(i, i + 2), 16) / 255).map(v => v <= .03928 ? v / 12.92 : ((v + .055) / 1.055) ** 2.4); return .2126 * c[0] + .7152 * c[1] + .0722 * c[2]; };
 const add = (a, b) => a == null || b == null ? null : a + b;
+const sub = (a, b) => a == null || b == null ? null : a - b;
 const plural = (n, a, b = a + 's') => `${n} ${n === 1 ? a : b}`;
 
 /* ---------- Países ---------- */
@@ -223,6 +224,10 @@ const MET = [
   { k: 'cf', n: 'Córners a favor', f: (x, p) => V(x.F, 'c', p), th: [3.5, 4.5, 5.5, 6.5], th2: [1.5, 2.5, 3.5] },
   { k: 'ca', n: 'Córners en contra', f: (x, p) => V(x.A, 'c', p), th: [3.5, 4.5, 5.5, 6.5], th2: [1.5, 2.5, 3.5] },
   { k: 'ct', n: 'Córners totales', tot: 1, f: (x, p) => add(V(x.F, 'c', p), V(x.A, 'c', p)), th: [7.5, 8.5, 9.5, 10.5, 11.5], th2: [3.5, 4.5, 5.5] },
+  // córners ganados: en cada partido, si el equipo tuvo más córners que su rival, los mismos o menos (valor: la diferencia)
+  { k: 'cw', n: 'Córners ganados', dif: 1, f: (x, p) => sub(V(x.F, 'c', p), V(x.A, 'c', p)),
+    rows: [['w', 'Más córners que el rival', 'Más', v => v > 0, 'con más córners que su rival'], ['d', 'Los mismos córners', 'Igual', v => v === 0, 'con los mismos córners'], ['l', 'Menos córners que el rival', 'Menos', v => v < 0, 'con menos córners que su rival']],
+    shown: (x, p) => `${V(x.F, 'c', p)}-${V(x.A, 'c', p)}` },
   { k: 'yf', n: 'Tarjetas amarillas', f: (x, p) => V(x.F, 'y', p), th: [.5, 1.5, 2.5, 3.5], th2: [.5, 1.5] },
   { k: 'yt', n: 'Amarillas en el partido', tot: 1, f: (x, p) => add(V(x.F, 'y', p), V(x.A, 'y', p)), th: [2.5, 3.5, 4.5, 5.5], th2: [.5, 1.5, 2.5] },
   { k: 'ff', n: 'Faltas cometidas', f: (x, p) => V(x.F, 'f', p), th: [9.5, 11.5, 13.5], th2: [4.5, 5.5, 6.5] },
@@ -246,7 +251,7 @@ const POS = { POR: 'Portero', DEF: 'Defensa', MED: 'Centrocampista', DEL: 'Delan
 
 /* ---------- Estado ---------- */
 const KEY = 'golmetria-espn-v1';
-const S = { lg: 'esp.1', lc: {}, ab: {}, t: {}, cs: {}, rs: {}, cj: {}, cv: {}, cl: {}, cn: {}, n: 10, scope: 'all', venue: 'all', show: ['gf', 'ga', 'ct', 'cf', 'yf', 'sf', 'ff'], per: {}, open: null,
+const S = { lg: 'esp.1', lc: {}, ab: {}, t: {}, cs: {}, rs: {}, cj: {}, cv: {}, cl: {}, cn: {}, n: 10, scope: 'all', venue: 'all', show: ['gf', 'ga', 'ct', 'cw', 'cf', 'yf', 'sf', 'ff'], per: {}, open: null,
   tn: 10, tv: 'all', tm: 'ct', ts: 'min', pn: 0, pt: '', pp: '', ps: 'g', plim: 30, pl: null, dk: 'sot', dx: null,
   sqt: 0, xp: null, dn: 10, dv: 'pct', ds: 'all', coAll: false, lrow: '*' };
 try { const o = JSON.parse(localStorage.getItem(KEY) || '{}'); if (o && typeof o === 'object') Object.assign(S, o); } catch (e) { /* sin localStorage */ }
@@ -255,6 +260,9 @@ const save = () => { try { localStorage.setItem(KEY, JSON.stringify({ ...S, pl: 
 S.open = null; S.pl = null; S.xp = null;
 if (![5, 10, 0].includes(S.dn)) S.dn = 10;
 if (!['*', 'co'].includes(S.lrow)) S.lrow = '*';
+// estadísticas nuevas: se enseñan una vez a quien ya tenía elegidas las suyas
+if (!Array.isArray(S.nw)) S.nw = [];
+for (const k of ['cw']) if (!S.nw.includes(k)) { if (Array.isArray(S.show) && !S.show.includes(k)) S.show.push(k); S.nw.push(k); }
 S.coAll = S.coAll === true;
 // Al abrir la web (o pestaña nueva) Comparar empieza en el próximo partido de cada competición;
 // los equipos que se elijan se mantienen mientras dure la visita (también al recargar).
@@ -349,15 +357,31 @@ function sentence(m, a, b, A, B, na, nb, h) {
   return `<b>${esc(H.n)}</b> promedia un ${Math.round((hi / lo - 1) * 100)}% más que ${esc(Lo.n)}.`;
 }
 
+// filas de una tarjeta: [id, texto, texto corto, prueba, «con ...»]; las normales son líneas «Más de X»
+const rowsOf = (m, th) => m.rows ?? th.map(x => [x, `Más de ${f1(x)}`, `+${f1(x)}`, v => v > x, `con más de ${f1(x)}`]);
+const signed = v => { const t = Number.isInteger(v) ? String(Math.abs(v)) : f1(Math.abs(v)); return v > 0 ? '+' + t : v < 0 ? '−' + t : '0'; };
 // win: partidos de esta tarjeta ({ n: 5, 10 o 0, h: entre ellos }), elegidos en la propia tarjeta (Comparar)
 function statCard(L, m, sides, ctx, h, multi, win) {
   const pk = ctx + m.k;
   const hasHalf = sides.some(s => s.l.some(x => m.f(x, '1') != null));
-  const p = hasHalf ? S.per[pk] || 'ft' : 'ft', th = p === 'ft' ? m.th : m.th2;
+  const p = hasHalf ? S.per[pk] || 'ft' : 'ft', R = rowsOf(m, p === 'ft' ? m.th : m.th2);
   const vals = sides.map(s => s.l.map(x => ({ x, v: m.f(x, p) })).filter(o => o.v != null));
   const av = vals.map(a => avg(a.map(o => o.v)));
+  const cnt2 = (i, r) => { const n = vals[i].length, k = vals[i].filter(o => r[3](o.v)).length; return { n, k, pc: pct(k, n) }; };
   let top;
-  if (sides.length === 2) {
+  if (m.dif) {
+    // córners ganados: porcentaje de partidos con más córners que el rival
+    const c = sides.map((_, i) => R.map(r => cnt2(i, r)));
+    if (sides.length === 2) {
+      const [a, b] = c.map(x => x[0].pc), t = a + b;
+      top = `<div class="avg"><span><i class="dot" style="background:var(--a)"></i><b class="num">${c[0][0].n ? a + '%' : '—'}</b></span><div class="split" aria-hidden="true"><i class="s1" style="flex:${t ? a : 1}"></i><i class="s2" style="flex:${t ? b : 1}"></i></div><span><b class="num">${c[1][0].n ? b + '%' : '—'}</b><i class="dot" style="background:var(--b)"></i></span></div>
+      <p class="sent">${c[0][0].n && c[1][0].n ? `Más córners que el rival: <b>${esc(sides[0].T.n)}</b> en ${c[0][0].k} de ${plural(c[0][0].n, 'partido')} y <b>${esc(sides[1].T.n)}</b> en ${c[1][0].k} de ${c[1][0].n}.` : 'Sin partidos suficientes para comparar.'}</p>`;
+    } else {
+      const [w, d, l] = c[0];
+      top = `<div class="avg"><span><b class="num">${w.n ? w.pc + '%' : '—'}</b> <span class="mut">con más córners</span></span><span></span><span class="mut">Diferencia media: <b>${w.n ? signed(av[0]) : '—'}</b></span></div>
+      <p class="sent">${w.n ? `<b>${esc(sides[0].T.n)}</b> tiene más córners que su rival en ${w.k} de ${plural(w.n, 'partido')}, los mismos en ${d.k} y menos en ${l.k}.` : 'Sin partidos con este dato.'}</p>`;
+    }
+  } else if (sides.length === 2) {
     const [a, b] = av, t = a + b;
     top = `<div class="avg"><span><i class="dot" style="background:var(--a)"></i><b class="num">${vals[0].length ? f1(a) : '—'}</b></span><div class="split" aria-hidden="true"><i class="s1" style="flex:${t ? a : 1}"></i><i class="s2" style="flex:${t ? b : 1}"></i></div><span><b class="num">${vals[1].length ? f1(b) : '—'}</b><i class="dot" style="background:var(--b)"></i></span></div>
     <p class="sent">${sentence(m, a, b, sides[0].T, sides[1].T, vals[0].length, vals[1].length, h)}</p>`;
@@ -371,40 +395,40 @@ function statCard(L, m, sides, ctx, h, multi, win) {
   const mode = S.cv[pk] === 'chart' ? 'chart' : 'pct';
   const tabs = `<div class="seg vt" role="group" aria-label="${esc(`Ver ${m.n} como`)}">${[['pct', ICON.pct, 'Porcentajes'], ['chart', ICON.bars, 'Gráfica']].map(([v, ic, t]) =>
     `<button type="button" data-cv="${pk}" data-v="${v}" aria-pressed="${mode === v}">${ic}<span>${t}</span></button>`).join('')}</div>`;
-  const cnt2 = (i, x) => { const n = vals[i].length, k = vals[i].filter(o => o.v > x).length; return { n, k, pc: pct(k, n) }; };
   const missN = sides.reduce((a, s, i) => a + s.l.length - vals[i].length, 0);
   const miss = missN ? `<p class="mut miss">No hay este dato${p === 'ft' ? '' : ' por partes'} en ${plural(missN, 'partido')}: se cuentan solo los que lo tienen.</p>` : '';
   let body;
   if (mode === 'pct') {
-    const rows = th.map(x => `<tr><th scope="row">Más de ${f1(x)}</th>${sides.map((s, i) => {
-      const { n, k, pc } = cnt2(i, x);
-      return `<td><button type="button" class="cell${pc >= 70 ? ' hi' : ''}" style="--p:${Math.max(pc, 3)}%" data-o="${pk}|${x}" aria-label="${esc(s.T.n)}, más de ${f1(x)}: ${k} de ${n} partidos. Ver gráfica" ${n ? '' : 'disabled'}>${n ? pc + '%' : '—'}<small>${k}/${n}</small></button></td>`;
+    const rows = R.map(r => `<tr><th scope="row">${esc(r[1])}</th>${sides.map((s, i) => {
+      const { n, k, pc } = cnt2(i, r);
+      return `<td><button type="button" class="cell${pc >= 70 ? ' hi' : ''}" style="--p:${Math.max(pc, 3)}%" data-o="${pk}|${r[0]}" aria-label="${esc(`${s.T.n}, ${r[1].toLowerCase()}: ${k} de ${n} partidos. Ver gráfica`)}" ${n ? '' : 'disabled'}>${n ? pc + '%' : '—'}<small>${k}/${n}</small></button></td>`;
     }).join('')}</tr>`).join('');
-    body = `<table class="thr"><thead><tr><td></td>${sides.map(s => `<th scope="col"><span class="tn">${badge(s.T, 22)}${esc(s.T.ab)}</span></th>`).join('')}</tr></thead><tbody>${rows}</tbody></table>
+    body = `<table class="thr${m.dif ? ' wide' : ''}"><thead><tr><td></td>${sides.map(s => `<th scope="col"><span class="tn">${badge(s.T, 22)}${esc(s.T.ab)}</span></th>`).join('')}</tr></thead><tbody>${rows}</tbody></table>
     ${miss}<p class="mut hint">Pulsa un porcentaje para ver su gráfica partido a partido.</p>`;
   } else {
-    // línea elegida; si no hay, la más cercana a la media
+    // fila elegida; si no hay, la primera (córners ganados) o la línea más cercana a la media
     const mu = avg(av.filter((_, i) => vals[i].length));
-    const x = th.includes(S.cl[pk]) ? S.cl[pk] : th.reduce((b, v) => Math.abs(v - mu) < Math.abs(b - mu) ? v : b, th[0]);
-    const chips = `<div class="lines" role="group" aria-label="Línea">${th.map(v => `<button type="button" class="lc" data-cl="${pk}" data-v="${v}" aria-pressed="${v === x}" aria-label="${esc(`Más de ${f1(v)}: ${sides.map((s, i) => { const c = cnt2(i, v); return `${s.T.n} ${c.n ? c.pc + '%' : 'sin datos'}`; }).join(', ')}`)}"><b>+${f1(v)}</b><span>${sides.map((s, i) => { const c = cnt2(i, v); return `<i style="color:${s.col}">${c.n ? c.pc + '%' : '—'}</i>`; }).join('')}</span></button>`).join('')}</div>`;
+    const r = R.find(o => String(o[0]) === String(S.cl[pk])) ?? (m.dif ? R[0] : R.reduce((b, o) => Math.abs(o[0] - mu) < Math.abs(b[0] - mu) ? o : b, R[0]));
+    const chips = `<div class="lines" role="group" aria-label="${m.dif ? 'Ver partidos' : 'Línea'}">${R.map(o => `<button type="button" class="lc" data-cl="${pk}" data-v="${o[0]}" aria-pressed="${o === r}" aria-label="${esc(`${o[1]}: ${sides.map((s, i) => { const c = cnt2(i, o); return `${s.T.n} ${c.n ? c.pc + '%' : 'sin datos'}`; }).join(', ')}`)}"><b>${esc(o[2])}</b><span>${sides.map((s, i) => { const c = cnt2(i, o); return `<i style="color:${s.col}">${c.n ? c.pc + '%' : '—'}</i>`; }).join('')}</span></button>`).join('')}</div>`;
     const charts = sides.map((s, i) => {
-      const list = [...vals[i]].reverse(), { n, k, pc } = cnt2(i, x);
+      const list = [...vals[i]].reverse(), { n, k, pc } = cnt2(i, r);
       if (!n) return `<div class="ch1"><div class="chh"><span class="tn">${badge(s.T, 22)}<b>${esc(s.T.n)}</b></span></div><p class="empty">Sin partidos con este dato.</p></div>`;
       const items = list.map(({ x: xx, v }) => {
-        const O = TT(xx.opp), hn = TT(xx.m.h).n, an = TT(xx.m.a).n, dt = xx.m.dt, nt = scNote(xx.m);
-        return { v, ok: v > x, code: h ? `${String(dt.getMonth() + 1).padStart(2, '0')}/${String(dt.getFullYear()).slice(2)}` : O.ab, c1: O.c1, c2: O.c2, logo: O.logo,
-          aria: `${fd(xx.m)}, ${xx.home ? 'en casa' : 'fuera'} contra ${O.n}: ${v}`,
-          tip: `<b>${esc(fd(xx.m))}</b> · ${esc(cshort(xx.m))}${isCur(xx.m) ? '' : ' · temp. ' + ssl(xx.m)}<br>${esc(hn)} ${sc90(xx.m)} ${esc(an)}${nt ? `<br><small>${esc(nt)}</small>` : ''}<br>${esc(m.n)}: <b>${v}</b>`,
-          row: [fd(xx.m), `${hn} ${sc90(xx.m)} ${an}${multi ? ' · ' + cshort(xx.m) : ''}`, v] };
+        const O = TT(xx.opp), hn = TT(xx.m.h).n, an = TT(xx.m.a).n, dt = xx.m.dt, nt = scNote(xx.m), sv = m.shown ? m.shown(xx, p) : v;
+        return { v, lab: m.dif ? signed(v) : v, ok: r[3](v), code: h ? `${String(dt.getMonth() + 1).padStart(2, '0')}/${String(dt.getFullYear()).slice(2)}` : O.ab, c1: O.c1, c2: O.c2, logo: O.logo,
+          aria: `${fd(xx.m)}, ${xx.home ? 'en casa' : 'fuera'} contra ${O.n}: ${m.dif ? `córners ${sv}` : v}`,
+          tip: `<b>${esc(fd(xx.m))}</b> · ${esc(cshort(xx.m))}${isCur(xx.m) ? '' : ' · temp. ' + ssl(xx.m)}<br>${esc(hn)} ${sc90(xx.m)} ${esc(an)}${nt ? `<br><small>${esc(nt)}</small>` : ''}<br>${m.dif ? `Córners (${esc(s.T.ab)}-${esc(O.ab)}): <b>${esc(sv)}</b>` : `${esc(m.n)}: <b>${v}</b>`}`,
+          row: [fd(xx.m), `${hn} ${sc90(xx.m)} ${an}${multi ? ' · ' + cshort(xx.m) : ''}`, sv] };
       });
-      PEND.push({ items, x, col: s.col, label: `${s.T.n}: ${m.n} por partido, más de ${f1(x)} en ${k} de ${n}` });
-      return `<div class="ch1"><div class="chh"><span class="tn">${badge(s.T, 22)}<b>${esc(s.T.n)}</b></span><span class="chp"><b style="color:${s.col}">${pc}%</b> <span class="mut">· ${k} de ${n} con más de ${f1(x)}</span></span></div>
+      PEND.push({ items, x: m.dif ? 0 : r[0], dif: !!m.dif, col: s.col, label: `${s.T.n}: ${m.n} por partido, ${r[4]} en ${k} de ${n}` });
+      return `<div class="ch1"><div class="chh"><span class="tn">${badge(s.T, 22)}<b>${esc(s.T.n)}</b></span><span class="chp"><b style="color:${s.col}">${pc}%</b> <span class="mut">· ${k} de ${n} ${esc(r[4])}</span></span></div>
        <div class="chart" data-c="${PEND.length - 1}"></div>
-       <details class="rows"><summary>Ver datos de cada partido</summary><div class="scroll"><table class="tbl"><thead><tr><th>Fecha</th><th class="l">Partido</th><th>${esc(m.n)}</th></tr></thead><tbody>${[...items].reverse().map(it => `<tr><td>${esc(it.row[0])}</td><td class="l">${esc(it.row[1])}</td><td>${it.v}${it.ok ? ' ✓' : ''}</td></tr>`).join('')}</tbody></table></div></details></div>`;
+       <details class="rows"><summary>Ver datos de cada partido</summary><div class="scroll"><table class="tbl"><thead><tr><th>Fecha</th><th class="l">Partido</th><th>${m.dif ? 'Córners' : esc(m.n)}</th></tr></thead><tbody>${[...items].reverse().map(it => `<tr><td>${esc(it.row[0])}</td><td class="l">${esc(it.row[1])}</td><td>${esc(it.row[2])}${it.ok ? ' ✓' : ''}</td></tr>`).join('')}</tbody></table></div></details></div>`;
     }).join('');
+    const sw = `<i style="background:${sides.length > 1 ? 'linear-gradient(90deg,var(--a) 50%,var(--b) 50%)' : sides[0].col}"></i>`;
     body = `${chips}${charts}
-    <div class="lgd"><span><i style="background:${sides.length > 1 ? 'linear-gradient(90deg,var(--a) 50%,var(--b) 50%)' : sides[0].col}"></i>Supera la línea</span><span><i style="background:var(--sub)"></i>No la supera</span><span><i class="dash"></i>Línea ${f1(x)}</span></div>
-    ${miss}<p class="mut hint">Pulsa otra línea para ver su porcentaje, o una barra para ver el partido. Del partido más antiguo (izquierda) al más reciente.</p>`;
+    <div class="lgd">${m.dif ? `<span>${sw}${esc(r[1])}</span><span><i style="background:var(--sub)"></i>El resto</span>` : `<span>${sw}Supera la línea</span><span><i style="background:var(--sub)"></i>No la supera</span><span><i class="dash"></i>Línea ${f1(r[0])}</span>`}</div>
+    ${miss}<p class="mut hint">${m.dif ? 'Cada barra es la diferencia de córners con el rival: hacia arriba, más córners; hacia abajo, menos. Pulsa una barra para ver el partido.' : 'Pulsa otra línea para ver su porcentaje, o una barra para ver el partido.'} Del partido más antiguo (izquierda) al más reciente.</p>`;
   }
   const wseg = win ? seg(pk, [[5, 'Últ. 5'], [10, 'Últ. 10'], [0, win.h ? 'Todos' : 'Temp.']], win.n, `Partidos de ${m.n}`, 'cn') : '';
   return `<article class="card stat" id="st-${pk}"><div class="hd"><h3>${esc(m.n)}</h3>${tabs}</div>
@@ -413,18 +437,23 @@ function statCard(L, m, sides, ctx, h, multi, win) {
 }
 
 /* ---------- Gráfico de barras por partido ---------- */
+const barDown = (x, y, w, h, r) => `M${x},${y}V${y + h - r}Q${x},${y + h} ${x + r},${y + h}H${x + w - r}Q${x + w},${y + h} ${x + w},${y + h - r}V${y}Z`;
 const barPath = (x, y, w, h, r) => `M${x},${y + h}V${y + r}Q${x},${y} ${x + r},${y}H${x + w - r}Q${x + w},${y} ${x + w},${y + r}V${y + h}Z`;
 function draw(el) {
   const sp = el._spec; if (!sp) return;
   const W2 = el.clientWidth; if (!W2) return;
   const H = el.clientHeight || 236, top = 22, bot = 52, n = sp.items.length, ph = H - top - bot, pad = 4, slot = (W2 - 2 * pad) / n, bw = Math.min(24, slot * .62);
-  const max = Math.max(sp.x + 1, ...sp.items.map(i => i.v)) * 1.1, yy = v => top + ph - ph * v / max;
+  // con diferencias (córners ganados) el cero va en medio: barras hacia arriba (más) o hacia abajo (menos)
+  const vs = sp.items.map(i => i.v), hi = Math.max(sp.dif ? 1 : sp.x + 1, ...vs) * 1.1, lo = sp.dif ? Math.min(0, ...vs) * 1.1 : 0;
+  const lh = lo < 0 ? 16 : 0, yy = v => top + (ph - lh) * (hi - v) / (hi - lo), y0 = yy(0); // lh: sitio para el número bajo las barras negativas
   let s = `<svg width="${W2}" height="${H}" viewBox="0 0 ${W2} ${H}" role="img" aria-label="${esc(sp.label)}">`;
   sp.items.forEach((it, i) => {
-    const cx = pad + slot * (i + .5), bh = ph * it.v / max, yb = top + ph - bh;
+    const cx = pad + slot * (i + .5), bh = Math.abs(yy(it.v) - y0), yb = it.v >= 0 ? y0 - bh : y0, fill = it.ok ? sp.col : 'var(--sub)';
     s += `<g class="bar" tabindex="0" data-i="${i}" role="img" aria-label="${esc(it.aria)}"><rect class="hit" x="${cx - slot / 2 + 1}" y="2" width="${slot - 2}" height="${H - 4}" rx="6"/>`;
-    if (bh > 0) s += `<path d="${barPath(cx - bw / 2, yb, bw, bh, Math.min(4, bh))}" fill="${it.ok ? sp.col : 'var(--sub)'}"/>`;
-    if (slot >= 16) s += `<text class="bv" x="${cx}" y="${yb - 6}">${it.v}</text>`;
+    if (bh > 0 && it.v > 0) s += `<path d="${barPath(cx - bw / 2, yb, bw, bh, Math.min(4, bh))}" fill="${fill}"/>`;
+    else if (bh > 0) s += `<path d="${barDown(cx - bw / 2, yb, bw, bh, Math.min(4, bh))}" fill="${fill}"/>`;
+    else if (sp.dif) s += `<rect x="${cx - bw / 2}" y="${y0 - 1.5}" width="${bw}" height="3" rx="1.5" fill="${fill}"/>`;
+    if (slot >= 16) s += `<text class="bv" x="${cx}" y="${it.v < 0 ? yb + bh + 13 : yb - 6}">${it.lab ?? it.v}</text>`;
     // escudo del rival (si no carga, un círculo con sus colores)
     const r = Math.max(4, Math.min(11, slot / 2 - 2)), cy = top + ph + 16;
     if (it.logo && r >= 7) s += `<circle cx="${cx}" cy="${cy}" r="${r}" fill="#fff" stroke="var(--line)" stroke-width="1" data-f="${esc(it.c1)}" data-s="${esc(it.c2)}"/><image href="${esc(it.logo)}" x="${cx - r * .78}" y="${cy - r * .78}" width="${r * 1.56}" height="${r * 1.56}" preserveAspectRatio="xMidYMid meet" onerror="var c=this.previousElementSibling;c.setAttribute('fill',c.dataset.f);c.setAttribute('stroke',c.dataset.s);c.setAttribute('stroke-width','2');this.remove()"/>`;
@@ -433,7 +462,7 @@ function draw(el) {
     s += '</g>';
   });
   const ty = yy(sp.x);
-  s += `<line class="ax" x1="${pad}" x2="${W2 - pad}" y1="${top + ph}" y2="${top + ph}"/><line class="ref" x1="${pad}" x2="${W2 - pad}" y1="${ty}" y2="${ty}"/></svg>`;
+  s += `<line class="ax" x1="${pad}" x2="${W2 - pad}" y1="${y0}" y2="${y0}"/>${sp.dif ? '' : `<line class="ref" x1="${pad}" x2="${W2 - pad}" y1="${ty}" y2="${ty}"/>`}</svg>`;
   el.innerHTML = s;
 }
 const ro = new ResizeObserver(es => { for (const e of es) draw(e.target); });
@@ -777,11 +806,13 @@ function vTeam(L) {
   const also = curComps(c).filter(x => x && x.id !== L.id);
   const lavF = m => p => avg(L.teams.map(x => pick(L, x.id, S.tn, S.tv, 'this').map(y => m.f(y, p)).filter(v => v != null)).filter(a => a.length).map(avg));
   const rank = !multi && L.type !== 'cup';
-  const tiles = ['gf', 'ga', 'cf', 'ca', 'sf', 'yf', 'ff'].map(k => {
-    const m = MK[k], vs = list.map(x => m.f(x, 'ft')).filter(v => v != null), v = avg(vs);
-    let sub = `en ${plural(vs.length, 'partido')}`;
-    if (rank && vs.length) { const all = L.teams.map(x => avg(pick(L, x.id, S.tn, S.tv, 'this').map(y => m.f(y, 'ft')).filter(z => z != null))).sort((a, b) => b - a); sub = `${all.indexOf(v) + 1}º de ${all.length} en ${L.short}`; }
-    return `<div class="tile"><span>${m.n}</span><b class="num">${vs.length ? f1(v) : '—'}</b><small>${esc(sub)}</small></div>`;
+  // media por partido; en córners ganados, el porcentaje de partidos con más córners que el rival
+  const tval = (m, vs) => m.dif ? pct(vs.filter(v => v > 0).length, vs.length) : avg(vs);
+  const tiles = ['gf', 'ga', 'cf', 'ca', 'cw', 'sf', 'yf', 'ff'].map(k => {
+    const m = MK[k], vs = list.map(x => m.f(x, 'ft')).filter(v => v != null), v = tval(m, vs);
+    let sub = m.dif ? `${vs.filter(x => x > 0).length} de ${plural(vs.length, 'partido')}` : `en ${plural(vs.length, 'partido')}`;
+    if (rank && vs.length) { const all = L.teams.map(x => tval(m, pick(L, x.id, S.tn, S.tv, 'this').map(y => m.f(y, 'ft')).filter(z => z != null))).sort((a, b) => b - a); sub = `${m.dif ? sub + ' · ' : ''}${all.indexOf(v) + 1}º de ${all.length} en ${L.short}`; }
+    return `<div class="tile"><span>${m.n}</span><b class="num">${vs.length ? (m.dif ? v + '%' : f1(v)) : '—'}</b><small>${esc(sub)}</small></div>`;
   }).join('');
   const ag = aggTeam(L, c, list).filter(o => o.pj || o.p.t === c).sort((a, b) => b[S.ts] - a[S.ts] || b.min - a.min);
   const m = MK[S.tm], np = withLines(list);
@@ -790,7 +821,7 @@ function vTeam(L) {
     <div class="thead">${badge(t, 72)}<div><h1>${esc(t.n)}</h1><p>${esc(line)}</p></div></div>
     ${also.length ? `<div class="also"><span>También juega en:</span>${also.map(x => `<button type="button" class="pill" data-go="${esc(x.id)}">${flag(x.country, 18)}${esc(x.short)}</button>`).join('')}</div>` : ''}
     <div class="ctrls">${seg('tn', [[5, 'Últimos 5'], [10, 'Últimos 10'], [0, 'Temporada']], S.tn, 'Partidos')}${seg('tv', [['all', 'Casa y fuera'], ['home', 'En casa'], ['away', 'Fuera']], S.tv, 'Campo')}${segCs(L)}</div>
-    <div class="tiles">${tiles}</div><p style="opacity:.85;font-size:14px;margin-top:10px">Medias por partido${multi ? ' en todas las competiciones' : ` en ${esc(L.short)}`}.${rank ? ' La posición ordena a los equipos de más a menos.' : ''}</p>
+    <div class="tiles">${tiles}</div><p style="opacity:.85;font-size:14px;margin-top:10px">Medias por partido${multi ? ' en todas las competiciones' : ` en ${esc(L.short)}`}. En córners ganados, el porcentaje de partidos con más córners que el rival.${rank ? ' La posición ordena a los equipos de más a menos.' : ''}</p>
   </div></section>
   <section class="wrap sec">
    <div class="grid">
@@ -1204,9 +1235,9 @@ D.addEventListener('click', e => {
   if (d.k) { S[d.k] = num(d.v); if (d.k === 'pn' || d.k === 'pp') S.plim = 30; if (d.k === 'n') S.cn = {}; go(); return; } // los partidos de arriba valen para todas las tarjetas
   if (d.cn) { S.cn[d.cn] = +d.v; if (S.open && d.cn === S.open.c + S.open.k) S.open = null; go(); keepCard(d.cn, `[data-cn="${d.cn}"][aria-pressed=true]`); return; }
   if (d.per) { S.per[d.per] = d.v; if (S.open && d.per === S.open.c + S.open.k) S.open = null; go(); return; }
-  if (d.o) { const [pk, x] = d.o.split('|'); S.cv[pk] = 'chart'; S.cl[pk] = +x; go(); keepCard(pk, `[data-cl="${pk}"][aria-pressed=true]`); return; }
+  if (d.o) { const [pk, x] = d.o.split('|'); S.cv[pk] = 'chart'; S.cl[pk] = isNaN(+x) ? x : +x; go(); keepCard(pk, `[data-cl="${pk}"][aria-pressed=true]`); return; }
   if (d.cv) { S.cv[d.cv] = d.v; go(); keepCard(d.cv); return; }
-  if (d.cl) { S.cl[d.cl] = +d.v; go(); return; }
+  if (d.cl) { S.cl[d.cl] = isNaN(+d.v) ? d.v : +d.v; go(); return; }
   if ('closeOpen' in d) { S.open = null; go(); return; }
   if (d.show) { const k = d.show; S.show = S.show.includes(k) ? S.show.filter(x => x !== k) : MET.map(m => m.k).filter(x => x === k || S.show.includes(x)); go(); return; }
   if (b.id === 'swap') { S.ab[S.lg] = [...S.ab[S.lg]].reverse(); S.open = null; go(); return; }
