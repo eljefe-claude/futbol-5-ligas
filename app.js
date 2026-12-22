@@ -18,6 +18,9 @@ const state = {
   matches: null,         // último snapshot
   standings: new Map(),  // leagueId -> data
   loading:false,
+  follow: true,          // si la fecha es "hoy", se refresca sola
+  autoTimer: null,
+  lastLive: 0,
 };
 
 /* ---------- utilidades ---------- */
@@ -111,9 +114,9 @@ function parseEvent(ev, leagueId){
   };
 }
 
-async function loadMatches(){
+async function loadMatches(silent=false){
   state.loading = true;
-  renderMatches();
+  if(!silent) renderMatches();
   const out = [];
   const errs = [];
   await Promise.all(LEAGUES.map(async lg=>{
@@ -129,8 +132,71 @@ async function loadMatches(){
   state.matches = { at:new Date(), byLeague:out, errs };
   state.loading = false;
   renderMatches();
+  renderLiveBar();
   if(state.view==='estadisticas') renderStats();
   if(state.view==='clasificacion') ensureStandings().then(renderStandings);
+}
+
+/* ---------- modo en vivo: refresco automático ---------- */
+const isToday = d => isoDash(d) === isoDash(new Date());
+
+function liveCount(){
+  const snap = state.matches;
+  if(!snap) return {live:0, next:0, total:0};
+  let live = 0, next = 0, total = 0;
+  for(const b of snap.byLeague) for(const m of b.matches){
+    total++;
+    if(m.status.state === 'in') live++;
+    if(m.status.state === 'pre') next++;
+  }
+  return {live, next, total};
+}
+
+function renderLiveBar(){
+  const bar = $('#liveBar');
+  if(!bar) return;
+  const c = liveCount();
+  const following = state.follow && isToday(state.date);
+  const at = state.matches?.at ? new Date(state.matches.at).toLocaleTimeString('es-ES',{hour:'2-digit',minute:'2-digit',second:'2-digit'}) : '—';
+  const status = c.live
+    ? `<span class="live-dot"></span><strong>${c.live} partido${c.live===1?'':'s'} en vivo</strong>`
+    : c.next
+      ? `<span class="live-dot off"></span>${c.next} partido${c.next===1?'':'s'} por empezar`
+      : `<span class="live-dot off"></span>Sin partidos en juego`;
+  bar.innerHTML = `
+    ${status}
+    <span class="sep">·</span>
+    <span>Actualizado a las ${at}</span>
+    <button class="btn ghost small" id="followBtn" title="Refrescar automáticamente mientras estás en la página">
+      ${following ? '⏸ Seguir en directo: SÍ' : '▶ Seguir en directo: no'}
+    </button>`;
+  const btn = $('#followBtn', bar);
+  if(btn) btn.addEventListener('click', ()=>{
+    state.follow = !state.follow;
+    if(state.follow){
+      state.date = new Date();
+      $('#dateInput').value = isoDash(state.date);
+      loadMatches(true);
+      scheduleAuto();
+    }else{
+      clearTimeout(state.autoTimer); state.autoTimer = null;
+    }
+    renderLiveBar();
+  });
+}
+
+/* cada X segundos: si la fecha es hoy y hay seguimiento activo, refresca en silencio */
+function scheduleAuto(){
+  clearTimeout(state.autoTimer);
+  const c = liveCount();
+  // en vivo: 20 s · por empezar: 60 s · terminado: 120 s
+  const every = c.live ? 20000 : c.next ? 60000 : 120000;
+  state.autoTimer = setTimeout(async ()=>{
+    if(!state.follow || !isToday(state.date)) { renderLiveBar(); return; }
+    state.cache.clear();          // datos frescos, sin caché
+    await loadMatches(true);
+    scheduleAuto();
+  }, every);
 }
 
 /* ---------- render: partidos ---------- */
@@ -920,6 +986,13 @@ function init(){
   });
 
   renderAllChips();
-  loadMatches();
+  loadMatches().then(()=>scheduleAuto());
+  document.addEventListener('visibilitychange', ()=>{
+    if(document.visibilityState === 'visible' && state.follow && isToday(state.date)){
+      state.cache.clear();
+      loadMatches(true).then(()=>scheduleAuto());
+    }
+  });
+  // si el usuario cambia de fecha, el seguimiento sigue activo solo si vuelve a hoy
 }
 document.addEventListener('DOMContentLoaded', init);

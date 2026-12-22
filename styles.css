@@ -165,3 +165,24 @@ tr.zone-rel td:first-child{box-shadow:inset 3px 0 0 var(--red)}
 .stat-bar .a{background:var(--accent)}
 
 .foot{color:var(--dim);font-size:12px;text-align:center;padding:0 20px 30px}
+
+/* ---------- barra de estado en vivo ---------- */
+.livebar{
+  display:flex;align-items:center;gap:10px;flex-wrap:wrap;
+  margin:0 0 14px;padding:10px 14px;border:1px solid var(--line);
+  border-radius:12px;background:rgba(255,255,255,.02);
+  font-size:.86rem;color:var(--dim);
+}
+.livebar strong{color:var(--txt)}
+.livebar .sep{opacity:.5}
+.live-dot{
+  width:8px;height:8px;border-radius:50%;background:#ef4444;
+  box-shadow:0 0 0 0 rgba(239,68,68,.7);animation:pulse 1.6s infinite;
+}
+.live-dot.off{background:#6b7280;box-shadow:none;animation:none}
+@keyframes pulse{
+  0%{box-shadow:0 0 0 0 rgba(239,68,68,.7)}
+  70%{box-shadow:0 0 0 8px rgba(239,68,68,0)}
+  100%{box-shadow:0 0 0 0 rgba(239,68,68,0)}
+}
+.btn.small{padding:4px 10px;font-size:.78rem}
