@@ -111,6 +111,10 @@ La página principal (`index.html`, diseño "Golmetría") tiene estas secciones:
   en cuatro pestañas: resultado (1X2), doble oportunidad, ambos marcan, goles del partido, de cada
   equipo y de la 1ª parte; córners del partido, de cada equipo, de la 1ª parte y quién saca más;
   amarillas del partido, de cada equipo y de la 1ª parte; faltas, tiros a puerta y si hay penalti.
+  En la pestaña **Jugadores**, apuestas de cada jugador: marca gol (o 2 o más), da una asistencia,
+  tiros a puerta, tiros y faltas (1, 2 o 3 o más) y tarjeta amarilla. Salen los 10 de cada equipo con
+  más probabilidad de los que han jugado alguno de sus 5 últimos partidos (sin porteros); «Ver todos
+  los jugadores» enseña los demás con 3 partidos o más.
   Cada botón enseña la cuota aproximada y la probabilidad; al pulsarlo se añade al boleto y al
   pulsarlo otra vez se quita (en un mismo partido solo cabe una opción de cada mercado y línea).
   - **Cómo se calcula.** El resultado y los goles salen de los goles que se esperan de cada equipo
@@ -126,6 +130,13 @@ La página principal (`index.html`, diseño "Golmetría") tiene estas secciones:
     una casa. Comparadas con las cuotas de DraftKings (las que da ESPN) en 105 partidos, la
     probabilidad del resultado se queda a unos 4 puntos de media y la de más/menos de 2,5 goles, a
     unos 4 también.
+  - **Jugadores.** Por minuto jugado: lo que hace en sus últimos 15 partidos jugados esta temporada,
+    suavizado con lo normal en su posición; la probabilidad es la media de las de sus 6 últimos
+    partidos, cada una con los minutos que jugó (unos días juega 90 y otros 20), y en goles,
+    asistencias y tiros se ajusta con lo que concede el rival. Se calcula suponiendo que juega (en las
+    casas, si el jugador no juega, la apuesta normalmente se anula). Probado con unos 21.000 partidos
+    de jugadores ya jugados, cada uno con los datos de antes del partido: acierta más que contar en
+    cuántos partidos lo hizo, y las probabilidades salen como luego pasan.
   - **Boleto.** **Combinada** (hay que acertarlas todas: las cuotas se multiplican; enseña la cuota
     total, lo que se cobra, el beneficio y la probabilidad aproximada de acertarla, y avisa si hay
     varias apuestas del mismo partido) o **Múltiple** (cada apuesta por separado con el mismo importe:
