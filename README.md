@@ -4,8 +4,9 @@ Web estática (HTML + CSS + JS, sin dependencias ni build) con estadísticas par
 partidos. Al abrirla se elige deporte:
 
 - **Fútbol** (`index.html#analizar`): goles, córners, tarjetas, faltas, tiros a puerta, resultados y jugadores.
-- **Baloncesto** (`nba.html`): la NBA, con puntos (partido, 1ª mitad y 1er cuarto), rebotes, asistencias,
-  triples, tiros libres, robos, tapones, pérdidas y faltas, y los jugadores (puntos, rebotes, asistencias,
+- **Baloncesto** (`nba.html`): la NBA, con puntos, rebotes, asistencias, triples, tiros libres, robos,
+  tapones, pérdidas y faltas, del partido, de cada mitad y de cada cuarto (los cuartos se cuentan en la
+  jugada a jugada; la 2ª mitad incluye la prórroga y el 4º cuarto no), y los jugadores (puntos, rebotes, asistencias,
   triples, robos, tapones, tiros libres). Las mismas secciones que la de fútbol: Analizar, Apuestas,
   Clasificación (por conferencias), Calendario (por semanas), Equipos, Jugadores y Directo.
 

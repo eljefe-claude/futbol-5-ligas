@@ -5,7 +5,8 @@
 //                          completo de la temporada actual (cal), próximos partidos (next) y los partidos
 //                          jugados de la temporada actual y la anterior (matches): puntos por cuarto (y
 //                          prórrogas) y estadísticas de cada equipo (tiros de campo, triples, tiros libres,
-//                          rebotes, asistencias, robos, tapones, pérdidas, faltas, puntos en la zona…)
+//                          rebotes, asistencias, robos, tapones, pérdidas, faltas, puntos en la zona…), y
+//                          esas estadísticas cuarto a cuarto (hx/ax), contadas en la jugada a jugada
 //   data/nba-players.json  estadísticas de cada jugador en cada partido de la temporada actual y plantilla
 //                          oficial de cada equipo (sq)
 //
@@ -22,7 +23,7 @@ const STAND = 'https://site.api.espn.com/apis/v2/sports/basketball/nba/standings
 const HEADERS = { 'User-Agent': 'Mozilla/5.0 (futbol-5-ligas)', 'Accept': 'application/json' };
 const TYPES = [2, 5, 3]; // fase regular, play-in, play-offs
 const NEXT_DAYS = 14, NEXT_MAX = 80;
-const VERSION = 1;
+const VERSION = 2; // 2: con las estadísticas de cada cuarto
 const DUMP_ODDS = process.env.NBA_ODDS_FILE; // solo para pruebas: guarda en ese archivo las cuotas de DraftKings
 
 let requests = 0;
@@ -82,6 +83,31 @@ const TKEY = {
   'freeThrowsMade-freeThrowsAttempted': ['ft', 'fta'], totalRebounds: 'reb', offensiveRebounds: 'or', defensiveRebounds: 'dr',
   assists: 'ast', steals: 'stl', blocks: 'blk', turnovers: 'to', fouls: 'pf', pointsInPaint: 'pip', fastBreakPoints: 'fb', turnoverPoints: 'top',
 };
+// estadísticas de cada cuarto (y prórroga), contadas en la jugada a jugada: hx/ax = [[rebotes por cuarto],
+// [asistencias], [triples], [tiros libres anotados], [robos], [tapones], [pérdidas], [faltas personales]].
+// Comparado con el box score de 47 partidos: asistencias, triples, tiros libres y faltas cuadran siempre;
+// rebotes, robos, tapones y pérdidas, en el 94-97% de los partidos (en el resto, por 1).
+const XK = ['reb', 'ast', 'tp', 'ft', 'stl', 'blk', 'to', 'pf'];
+const XF = {
+  reb: (p, t) => p.team === t && /Rebound/.test(p.ty) && p.pl,
+  ast: (p, t) => p.team === t && p.sc && /assists\)/.test(p.tx),
+  tp: (p, t) => p.team === t && p.sc && !/^Free Throw/.test(p.ty) && p.v === 3,
+  ft: (p, t) => p.team === t && p.sc && /^Free Throw/.test(p.ty),
+  stl: (p, t) => p.team && p.team !== t && /steals\)/.test(p.tx), // la jugada es de quien pierde el balón
+  blk: (p, t) => p.team && p.team !== t && / blocks /.test(p.tx), // la jugada es del que tira
+  to: (p, t) => p.team === t && /Turnover|^Traveling$/.test(p.ty) && p.pl,
+  pf: (p, t) => p.team === t && /Foul|Charge/.test(p.ty) && !/Turnover|Technical|Double/.test(p.ty),
+};
+function periodStats(plays, tid, n) {
+  if (!plays?.length) return null;
+  const out = XK.map(() => new Array(n).fill(0));
+  for (const r of plays) {
+    const q = (r.period?.number ?? 0) - 1; if (q < 0 || q >= n) continue;
+    const p = { team: String(r.team?.id ?? ''), ty: r.type?.text ?? '', tx: r.text ?? '', sc: !!r.scoringPlay, v: r.scoreValue, pl: !!r.participants?.length };
+    XK.forEach((k, i) => { if (XF[k](p, tid)) out[i][q]++; });
+  }
+  return out;
+}
 // línea de jugador: [id, titular, min, pts, tc anotados, tc intentados, triples anotados, triples intentados,
 // tiros libres anotados, tiros libres intentados, reb. ofensivos, reb. defensivos, rebotes, asistencias,
 // robos, tapones, pérdidas, faltas, +/-]
@@ -106,6 +132,12 @@ function parseSummary(sum, f, wantPlayers, info) {
     m[sd + 's'] = o;
   }
   if (!m.hs || !m.as || m.hs.fg == null || m.as.fg == null) return null;
+  const hx = periodStats(sum.plays, f.h, m.hq.length), ax = periodStats(sum.plays, f.a, m.hq.length);
+  // solo si la jugada a jugada está completa (los puntos de cada cuarto cuadran con el marcador)
+  if (hx && ax) {
+    const pts = (t, q) => sum.plays.filter(r => r.scoringPlay && String(r.team?.id) === t && r.period?.number === q + 1).reduce((a, r) => a + (r.scoreValue ?? 0), 0);
+    if (m.hq.every((v, q) => pts(f.h, q) === v) && m.aq.every((v, q) => pts(f.a, q) === v)) { m.hx = hx; m.ax = ax; }
+  }
   let lines = null;
   if (wantPlayers) {
     lines = { h: [], a: [] };

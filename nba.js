@@ -33,11 +33,13 @@ function teamObj(id, t) {
   if (!c2 || c2.toLowerCase() === c1.toLowerCase()) c2 = lum(c1) > .4 ? '#1a1a1a' : '#ffffff';
   return { id, n: t.n, s: t.s || t.n, ab: t.a || t.n.slice(0, 3).toUpperCase(), c1, c2, tx: lum(c1) > .4 ? '#111' : '#fff', logo: t.logo || '', conf: t.conf || '' };
 }
-// partido guardado -> estructura de la interfaz. p: puntos (con la prórroga), p1: 1ª mitad, pq: 1er cuarto
+// partido guardado -> estructura de la interfaz. p: puntos (con la prórroga), p1: 1ª mitad, pq: 1er cuarto,
+// q: puntos de cada cuarto (y prórroga), x: el resto de estadísticas de cada cuarto, si se tienen
+const XK = ['reb', 'ast', 'tp', 'ft', 'stl', 'blk', 'to', 'pf'];
 function conv(r) {
   const side = k => {
-    const q = r[k + 'q'], s = r[k + 's'] ?? {};
-    return { p: sum(q), p1: q[0] + q[1], pq: q[0], q, fg: s.fg, fga: s.fga, tp: s.tp, tpa: s.tpa, ft: s.ft, fta: s.fta, reb: s.reb, or: s.or, dr: s.dr,
+    const q = r[k + 'q'], s = r[k + 's'] ?? {}, hx = r[k + 'x'];
+    return { p: sum(q), p1: q[0] + q[1], pq: q[0], q, x: hx ? Object.fromEntries(XK.map((z, i) => [z, hx[i]])) : null, fg: s.fg, fga: s.fga, tp: s.tp, tpa: s.tpa, ft: s.ft, fta: s.fta, reb: s.reb, or: s.or, dr: s.dr,
       ast: s.ast, stl: s.stl, blk: s.blk, to: s.to, pf: s.pf, pip: s.pip, fb: s.fb };
   };
   return { id: r.id, h: r.h, a: r.a, dt: new Date(r.d), season: r.s, t: r.t, ot: Math.max(0, r.hq.length - 4), st: { h: side('h'), a: side('a') } };
@@ -86,32 +88,53 @@ const pinfo = id => { const i = INFO[id], q = SQP[id]; return { id, name: q?.[0]
 const apps = pid => L.pa[pid] ?? [];
 
 /* ---------- Estadísticas ---------- */
-// valor de una estadística en el partido (ft, con la prórroga), la 1ª mitad (1) o el 1er cuarto (q); solo los puntos van por partes
-const V = (s, k, p) => (p === 'ft' ? s[k] : p === '1' ? s[k + '1'] : p === 'q' ? s[k + 'q'] : null) ?? null;
-const thOf = (m, p) => p === '1' ? m.th1 : p === 'q' ? m.thq : m.th;
-const PTS = { per: 1, th: [99.5, 104.5, 109.5, 114.5, 119.5, 124.5], th1: [49.5, 54.5, 59.5, 64.5], thq: [22.5, 25.5, 28.5, 31.5] };
+// valor de una estadística en el partido (ft, con la prórroga), en una mitad (1, 2) o en un cuarto (q1 a q4).
+// La 2ª mitad cuenta la prórroga, si la hubo (como en las casas de apuestas); el 4º cuarto, no.
+const PERI = { 1: [0, 2], 2: [2, 99], q1: [0, 1], q2: [1, 2], q3: [2, 3], q4: [3, 4] };
+const V = (s, k, p) => {
+  if (p === 'ft') return s[k] ?? null;
+  const r = PERI[p], a = k === 'p' ? s.q : s.x?.[k];
+  return r && a && a.length >= 4 ? sum(a.slice(r[0], r[1])) : null;
+};
+// líneas de las mitades y de los cuartos: alrededor de lo normal en la NBA esta temporada (las mismas para las dos
+// mitades y para los cuatro cuartos, para poder compararlos)
+const AUTOTH = {};
+function autoTh(m, ps) {
+  const key = m.k + ps.join(''); if (AUTOTH[key]) return AUTOTH[key];
+  const base = L.cur.length >= 150 ? L.cur : L.ms.slice(0, 600);
+  const vs = base.flatMap(z => [per(z, z.h), per(z, z.a)]).flatMap(x => ps.map(p => m.f(x, p))).filter(v => v != null).sort((a, b) => a - b);
+  if (vs.length < 30) return AUTOTH[key] = [];
+  const md = vs[vs.length >> 1], mu = avg(vs), sd = Math.sqrt(avg(vs.map(v => (v - mu) ** 2)));
+  const step = [1, 2, 3, 5, 10].reduce((b, z) => Math.abs(z - sd / 2) < Math.abs(b - sd / 2) ? z : b, 1), c = Math.floor(md) + .5;
+  return AUTOTH[key] = [-2, -1, 0, 1, 2].map(k => c + k * step).filter(v => v > 0);
+}
+const thOf = (m, p) => p === 'ft' ? m.th : autoTh(m, p === '1' || p === '2' ? ['1', '2'] : ['q1', 'q2', 'q3', 'q4']);
+const PTS = { per: 1, th: [99.5, 104.5, 109.5, 114.5, 119.5, 124.5] };
+// estadística de cada equipo (own) o del partido (los dos), en el periodo p
+const own = k => (x, p) => V(x.F, k, p), both = k => (x, p) => add(V(x.F, k, p), V(x.A, k, p));
 const MET = [
-  { k: 'pt', n: 'Puntos en el partido', tot: 1, per: 1, f: (x, p) => add(V(x.F, 'p', p), V(x.A, 'p', p)), th: [209.5, 214.5, 219.5, 224.5, 229.5, 234.5], th1: [104.5, 109.5, 114.5, 119.5], thq: [49.5, 54.5, 59.5, 64.5],
+  { k: 'pt', n: 'Puntos en el partido', tot: 1, per: 1, f: both('p'), th: [209.5, 214.5, 219.5, 224.5, 229.5, 234.5],
     note: 'En el partido cuenta la prórroga, si la hubo (como en las casas de apuestas).' },
   { k: 'pf', n: 'Puntos anotados', ...PTS, f: (x, p) => V(x.F, 'p', p) },
   { k: 'pa', n: 'Puntos recibidos', ...PTS, f: (x, p) => V(x.A, 'p', p) },
   // diferencia de puntos: en cada partido, si ganó o perdió y por cuánto (valor: la diferencia)
+  // en los cuartos, por 5 o más en vez de por 10 o más
   { k: 'mg', n: 'Diferencia de puntos', dif: 1, per: 1, f: (x, p) => sub(V(x.F, 'p', p), V(x.A, 'p', p)),
-    rows: p => [['w10', 'Gana por 10 o más', '+10 o más', v => v >= 10, 'ganando por 10 o más'], ['w1', 'Gana por 1 a 9', '+1 a 9', v => v > 0 && v < 10, 'ganando por 1 a 9'],
+    rows: p => { const b = /^q/.test(p) ? 5 : 10; return [['w10', `Gana por ${b} o más`, `+${b} o más`, v => v >= b, `ganando por ${b} o más`], ['w1', `Gana por 1 a ${b - 1}`, `+1 a ${b - 1}`, v => v > 0 && v < b, `ganando por 1 a ${b - 1}`],
       ...(p === 'ft' ? [] : [['d', 'Empate', 'Empate', v => v === 0, 'empatando']]),
-      ['l1', 'Pierde por 1 a 9', '−1 a 9', v => v < 0 && v > -10, 'perdiendo por 1 a 9'], ['l10', 'Pierde por 10 o más', '−10 o más', v => v <= -10, 'perdiendo por 10 o más']],
+      ['l1', `Pierde por 1 a ${b - 1}`, `−1 a ${b - 1}`, v => v < 0 && v > -b, `perdiendo por 1 a ${b - 1}`], ['l10', `Pierde por ${b} o más`, `−${b} o más`, v => v <= -b, `perdiendo por ${b} o más`]]; },
     shown: (x, p) => `${V(x.F, 'p', p)}-${V(x.A, 'p', p)}` },
-  { k: 'rf', n: 'Rebotes', f: x => x.F.reb, th: [38.5, 41.5, 44.5, 47.5, 50.5] },
-  { k: 'rt', n: 'Rebotes en el partido', tot: 1, f: x => add(x.F.reb, x.A.reb), th: [80.5, 84.5, 88.5, 92.5, 96.5] },
-  { k: 'af', n: 'Asistencias', f: x => x.F.ast, th: [21.5, 24.5, 27.5, 30.5] },
-  { k: 'at', n: 'Asistencias en el partido', tot: 1, f: x => add(x.F.ast, x.A.ast), th: [46.5, 50.5, 54.5, 58.5] },
-  { k: 'tf', n: 'Triples anotados', f: x => x.F.tp, th: [9.5, 11.5, 13.5, 15.5, 17.5] },
-  { k: 'tt', n: 'Triples en el partido', tot: 1, f: x => add(x.F.tp, x.A.tp), th: [21.5, 24.5, 27.5, 30.5] },
-  { k: 'ff', n: 'Tiros libres anotados', f: x => x.F.ft, th: [13.5, 16.5, 19.5, 22.5] },
-  { k: 'sf', n: 'Robos', f: x => x.F.stl, th: [5.5, 7.5, 9.5, 11.5] },
-  { k: 'bf', n: 'Tapones', f: x => x.F.blk, th: [2.5, 4.5, 6.5] },
-  { k: 'to', n: 'Pérdidas', f: x => x.F.to, th: [11.5, 13.5, 15.5, 17.5] },
-  { k: 'fl', n: 'Faltas personales', f: x => x.F.pf, th: [17.5, 19.5, 21.5, 23.5] },
+  { k: 'rf', n: 'Rebotes', per: 1, f: own('reb'), th: [38.5, 41.5, 44.5, 47.5, 50.5] },
+  { k: 'rt', n: 'Rebotes en el partido', tot: 1, per: 1, f: both('reb'), th: [80.5, 84.5, 88.5, 92.5, 96.5] },
+  { k: 'af', n: 'Asistencias', per: 1, f: own('ast'), th: [21.5, 24.5, 27.5, 30.5] },
+  { k: 'at', n: 'Asistencias en el partido', tot: 1, per: 1, f: both('ast'), th: [46.5, 50.5, 54.5, 58.5] },
+  { k: 'tf', n: 'Triples anotados', per: 1, f: own('tp'), th: [9.5, 11.5, 13.5, 15.5, 17.5] },
+  { k: 'tt', n: 'Triples en el partido', tot: 1, per: 1, f: both('tp'), th: [21.5, 24.5, 27.5, 30.5] },
+  { k: 'ff', n: 'Tiros libres anotados', per: 1, f: own('ft'), th: [13.5, 16.5, 19.5, 22.5] },
+  { k: 'sf', n: 'Robos', per: 1, f: own('stl'), th: [5.5, 7.5, 9.5, 11.5] },
+  { k: 'bf', n: 'Tapones', per: 1, f: own('blk'), th: [2.5, 4.5, 6.5] },
+  { k: 'to', n: 'Pérdidas', per: 1, f: own('to'), th: [11.5, 13.5, 15.5, 17.5] },
+  { k: 'fl', n: 'Faltas personales', per: 1, f: own('pf'), th: [17.5, 19.5, 21.5, 23.5] },
   { k: 'pz', n: 'Puntos en la zona', f: x => x.F.pip, th: [41.5, 46.5, 51.5, 56.5] },
 ];
 const MK = Object.fromEntries(MET.map(m => [m.k, m]));
@@ -144,6 +167,7 @@ const S = { ab: null, t: null, cn: {}, cv: {}, cl: {}, cu: {}, per: {}, n: 10, v
   slip: [], bm: 'c', bs: 10, bn: 10, bv: 'all', bt: 'main', bpm: 'pts', bpx: false };
 try { const o = JSON.parse(localStorage.getItem(KEY) || '{}'); if (o && typeof o === 'object') Object.assign(S, o); } catch (e) { /* sin localStorage */ }
 for (const k of ['cn', 'cv', 'cl', 'cu', 'per']) if (!S[k] || typeof S[k] !== 'object' || Array.isArray(S[k])) S[k] = {};
+for (const k in S.per) if (S.per[k] === 'q') S.per[k] = 'q1';
 const save = () => { try { localStorage.setItem(KEY, JSON.stringify({ ...S, pl: null, xp: null })); } catch (e) { /* nada */ } };
 S.pl = null; S.xp = null;
 if (![5, 10, 0].includes(S.n)) S.n = 10;
@@ -230,9 +254,16 @@ function sentence(m, a, b, A, B, na, nb) {
 const rowsOf = (m, p, und) => m.rows ? m.rows(p) : thOf(m, p).map(x => und ? [x, `Menos de ${f1(x)}`, `Menos ${f1(x)}`, v => v < x, `con menos de ${f1(x)}`]
   : [x, `Más de ${f1(x)}`, `+${f1(x)}`, v => v > x, `con más de ${f1(x)}`]);
 const hasPer = (m, sides) => !!m.per && sides.some(s => s.l.some(x => m.f(x, '1') != null));
-const perOf = (m, sides, pk) => hasPer(m, sides) && ['1', 'q'].includes(S.per[pk]) ? S.per[pk] : 'ft';
-const PERS = [['ft', 'Partido'], ['1', '1ª mitad'], ['q', '1er cuarto']];
-const perTxt = p => p === '1' ? ' · 1ª mitad' : p === 'q' ? ' · 1er cuarto' : '';
+const perOf = (m, sides, pk) => hasPer(m, sides) && PERI[S.per[pk]] ? S.per[pk] : 'ft';
+const PERN = { 1: '1ª mitad', 2: '2ª mitad', q1: '1er cuarto', q2: '2º cuarto', q3: '3er cuarto', q4: '4º cuarto' };
+const perTxt = p => PERN[p] ? ' · ' + PERN[p] : '';
+// Partido, 1ª y 2ª mitad y, debajo, los cuatro cuartos
+const perSeg = (pk, p, name) => {
+  const b = (v, t, lab) => `<button type="button" data-per="${pk}" data-v="${v}" aria-pressed="${p === v}"${lab ? ` aria-label="${lab}"` : ''}>${t}</button>`;
+  return `<div class="pers"><div class="seg" role="group" aria-label="${esc('Periodo de ' + name)}">${b('ft', 'Partido')}${b('1', '1ª mitad')}${b('2', '2ª mitad')}</div>
+    <div class="qseg"><span>Cuartos</span><div class="seg" role="group" aria-label="${esc('Cuarto de ' + name)}">${['q1', 'q2', 'q3', 'q4'].map((v, i) => b(v, `${i + 1}º`, PERN[v])).join('')}</div></div></div>`;
+};
+const perNote = p => p === '2' ? 'La 2ª mitad cuenta la prórroga, si la hubo (como en las casas de apuestas).' : p === 'q4' ? 'El 4º cuarto no cuenta la prórroga.' : '';
 // win: partidos de esta tarjeta ({ n: 5, 10 o 0 }), elegidos en la propia tarjeta (Analizar)
 function statCard(m, sides, ctx, win) {
   const pk = ctx + m.k, hp = hasPer(m, sides);
@@ -302,8 +333,8 @@ function statCard(m, sides, ctx, win) {
   const wseg = win ? seg(pk, [[5, 'Últ. 5'], [10, 'Últ. 10'], [0, 'Temp.']], win.n, `Partidos de ${m.n}`, 'cn') : '';
   const useg = m.dif ? '' : seg(pk, [[0, 'Más de'], [1, 'Menos de']], und ? 1 : 0, `Contar ${m.n} por encima o por debajo de la línea`, 'cu');
   return `<article class="card stat${win?.hot ? ' hot' : ''}" id="st-${pk}"><div class="hd"><h3>${esc(m.n)}${win?.hot ? '<span class="htag">Destacada</span>' : ''}</h3>${tabs}</div>
-  <div class="pseg">${hp ? seg(pk, PERS, p, 'Periodo de ' + m.n, 'per') : ''}${wseg}${useg}</div>
-  ${top}${m.note && p === 'ft' ? `<p class="mut snote">${esc(m.note)}</p>` : ''}${body}</article>`;
+  ${hp ? perSeg(pk, p, m.n) : ''}<div class="pseg">${wseg}${useg}</div>
+  ${top}${m.note && p === 'ft' ? `<p class="mut snote">${esc(m.note)}</p>` : perNote(p) ? `<p class="mut snote">${perNote(p)}</p>` : ''}${body}</article>`;
 }
 
 /* ---------- Lo más destacado (Analizar) ---------- */
@@ -447,7 +478,7 @@ function vCompare() {
      <p class="mut foot">Media por partido · ${esc(win)}. Los puntos cuentan la prórroga, si la hubo</p></div>
   </div></section>
   <section class="wrap sec">${hotCard(hot, [{ T: A, col: 'var(--a)' }, { T: B, col: 'var(--b)' }])}${results(A, B, la, lb)}
-   <div><h2>Estadísticas</h2><p class="mut" style="margin:4px 0 10px">Las destacadas de este partido (con punto verde) salen siempre las primeras. Con los botones eliges qué más quieres ver o quitas las que no te interesan; en cada una puedes cambiar los partidos (últimos 5, 10 o temporada) sin que cambien las demás. Los puntos se pueden ver también de la 1ª mitad y del 1er cuarto.</p>
+   <div><h2>Estadísticas</h2><p class="mut" style="margin:4px 0 10px">Las destacadas de este partido (con punto verde) salen siempre las primeras. Con los botones eliges qué más quieres ver o quitas las que no te interesan; en cada una puedes cambiar los partidos (últimos 5, 10 o temporada) sin que cambien las demás. Cada una se puede ver también por mitades (1ª y 2ª) y por cuartos.</p>
    <div class="chips" role="group" aria-label="Estadísticas a mostrar">${MET.map(m => `<button type="button" class="chip${HOTK[m.k] ? ' hot' : ''}" data-show="${m.k}" aria-pressed="${shown(m.k)}"${HOTK[m.k] ? ` aria-description="Destacada en este partido"` : ''}>${m.n}</button>`).join('')}</div></div>
    <div class="grid sgrid">${MET.filter(m => shown(m.k)).sort((x, y) => (HOTK[x.k] ?? 99) - (HOTK[y.k] ?? 99))
      .map(m => statCard(m, CS[m.k].sides, 'c', { n: CS[m.k].n, hot: !!HOTK[m.k] })).join('') || '<p class="empty">Elige al menos una estadística.</p>'}</div>
@@ -982,8 +1013,8 @@ const BM = [
   { k: 'h1w', t: 'half', n: 'Ganador de la 1ª mitad', kind: 'w3', per: '1' },
   { k: 'h1hc', t: 'half', n: 'Hándicap de la 1ª mitad', kind: 'hc', per: '1', step: 3 },
   { k: 'h1t', t: 'half', n: 'Puntos en la 1ª mitad', kind: 'line', st: 'p', per: '1', who: 'tot', step: 4 },
-  { k: 'q1w', t: 'half', n: 'Ganador del 1er cuarto', kind: 'w3', per: 'q' },
-  { k: 'q1t', t: 'half', n: 'Puntos en el 1er cuarto', kind: 'line', st: 'p', per: 'q', who: 'tot', step: 3 },
+  { k: 'q1w', t: 'half', n: 'Ganador del 1er cuarto', kind: 'w3', per: 'q1' },
+  { k: 'q1t', t: 'half', n: 'Puntos en el 1er cuarto', kind: 'line', st: 'p', per: 'q1', who: 'tot', step: 3 },
   { k: 'rT', t: 'mas', n: 'Rebotes en el partido', kind: 'line', st: 'reb', who: 'tot', step: 4 },
   { k: 'aT', t: 'mas', n: 'Asistencias en el partido', kind: 'line', st: 'ast', who: 'tot', step: 3 },
   { k: 'tT', t: 'mas', n: 'Triples en el partido', kind: 'line', st: 'tp', who: 'tot', step: 3 },
@@ -994,7 +1025,7 @@ const BM = [
 ];
 const BMK = Object.fromEntries(BM.map(m => [m.k, m]));
 const mName = (m, A, B) => m.n.replace('{A}', A.n).replace('{B}', B.n);
-const shareOf = (e, per) => per === '1' ? e.sh1 : per === 'q' ? e.sq1 : 1;
+const shareOf = (e, per) => per === '1' ? e.sh1 : per === 'q1' ? e.sq1 : 1;
 // lo esperado de un mercado de líneas (puntos con la normal; el resto con la fuerza de cada equipo)
 function muOf(c, m) {
   if (m.st === 'p') { const e = expect(c); if (!e) return null; return (m.who === 'A' ? e.eh : m.who === 'B' ? e.ea : e.tot) * shareOf(e, m.per); }
@@ -1042,7 +1073,7 @@ function betP(c, m, o) {
       const s = m.per === '1' ? SIG.m1 : SIG.mq, pa = 1 - Phi((.5 - mg) / s), pb = Phi((-.5 - mg) / s);
       p = o === '1' ? pa : o === '2' ? pb : 1 - pa - pb;
     } else {
-      const mu = muOf(c, m), s = m.who === 'tot' ? (m.per === '1' ? SIG.t1 : m.per === 'q' ? SIG.tq : SIG.t) : SIG.team, ov = 1 - Phi((+o.slice(1) - mu) / s);
+      const mu = muOf(c, m), s = m.who === 'tot' ? (m.per === '1' ? SIG.t1 : m.per === 'q1' ? SIG.tq : SIG.t) : SIG.team, ov = 1 - Phi((+o.slice(1) - mu) / s);
       p = o[0] === 'o' ? ov : 1 - ov;
     }
   }
