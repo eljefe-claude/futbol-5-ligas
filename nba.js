@@ -1263,15 +1263,17 @@ function slipCard() {
     <p class="mut snote">Si escribes la cuota de tu casa, se usa esa; si no, la aproximada (la gris).</p></aside>`;
 }
 /* ---------- Generador: apuestas sueltas con mucha probabilidad, de los días y partidos que se elijan ---------- */
-// Para cada jugador (puntos, rebotes, asistencias, triples y P+R+A) y cada mercado de equipo se parte de la línea más
-// alta que se superó en al menos el porcentaje elegido de sus partidos (los 5 o 10 últimos, o la temporada) y se baja
-// de 1 en 1 hasta la primera a la que el cálculo también da ese porcentaje. Si ya pasa del 96% (GMAX: cuota de 1,01,
-// que las casas casi nunca ofrecen) se descarta. De las que cumplen, salen las más cercanas al porcentaje elegido (las de
-// cuota más alta). No suma probabilidades: cada apuesta va por separado.
-// Probado con 38 días ya jugados de esta temporada, cada uno solo con los datos de antes, sacando 10 apuestas al día
-// (Todo): con un mínimo del 70% acertaron un 77-81% (según 5, 10 o la temporada; cuota media 1,34), 75%: 80-82% (1,25),
-// 80%: 85-87% (1,18), 85%: 89-90% (1,11), 90%: 94-96% (1,04). Las más seguras de cada día, en cambio, daban siempre
-// un 87-95% con cuota 1,01-1,07, eligiera el porcentaje que eligiera.
+// Objetivo: la cuota más alta posible para el porcentaje elegido. Para cada jugador (puntos, rebotes, asistencias,
+// triples y P+R+A) y cada mercado de equipo se parte de la línea más alta que se superó en al menos ese porcentaje de sus
+// partidos (los 5 o 10 últimos, o la temporada) y se baja de 1 en 1 hasta la primera a la que el cálculo da lo que pide
+// GPM. Si ya pasa del 96% (GMAX: cuota de 1,01, que las casas casi nunca ofrecen) se descarta. De las que cumplen, salen
+// las de cuota más alta. No suma probabilidades: cada apuesta va por separado.
+// GPM sale de probar 38 días ya jugados de esta temporada, cada uno solo con los datos de antes, sacando 10 apuestas al
+// día: con estas apuestas, el cálculo de los jugadores se queda corto (las que daba al 85% acertaron un 92-93%), así que
+// se apura lo más que se pudo sin bajar del porcentaje pedido; el de los equipos acierta y casi no se apura. Resultado
+// (Todo; según 5, 10 o la temporada): 70% → acertaron 73-78%, cuota media 1,49; 75% → 77-80%, 1,44; 80% → 82-84%, 1,28;
+// 85% → 90%, 1,20; 90% → 92-93%, 1,10. Sin apurar (lo que daba el cálculo tal cual) eran 1,34, 1,25, 1,18, 1,11 y 1,04.
+const GPM = { p: { 70: .625, 75: .65, 80: .725, 85: .775, 90: .85 }, t: { 70: .675, 75: .75, 80: .8, 85: .85, 90: .9 } };
 const GMAX = .96, GPL = [['pts', 9.5], ['reb', 3.5], ['ast', 2.5], ['tp', .5], ['pra', 14.5]];
 const GTM = [['p', 'pt', 'pA', 'pB', 'puntos'], ['tp', 'tT', 'tA', 'tB', 'triples'], ['reb', 'rT', null, null, 'rebotes'], ['ast', 'aT', null, null, 'asistencias']];
 const GPCT = [70, 75, 80, 85, 90], GWIN = [[5, 'Últimos 5'], [10, 'Últimos 10'], [0, 'Temporada']];
@@ -1289,9 +1291,9 @@ function slates() {
 }
 // de la línea top hacia abajo, la primera a la que el cálculo da pm o más (y no más de GMAX)
 const lineDown = (top, min, pm, pOf) => { for (let x = top; x >= min; x--) { const p = pOf(x); if (p == null) return null; if (p < pm) continue; return p <= GMAX ? { x, p } : null; } return null; };
-// o: { pct: lo mínimo (0,9 = 90%) en sus partidos y en el cálculo, win: 5, 10 o 0 (la temporada) }
+// o: { pct: lo mínimo (0,9 = 90%) en sus partidos, win: 5, 10 o 0 (la temporada); pm: lo mínimo en el cálculo (si no, GPM) }
 function genCands(fx, o) {
-  const out = [], pm = o.pm ?? o.pct, need = n => Math.ceil(o.pct * n - 1e-9), enough = l => l.length >= (o.win || 10);
+  const out = [], P100 = Math.round(o.pct * 100), pmP = o.pm ?? GPM.p[P100] ?? o.pct, pmT = o.pm ?? GPM.t[P100] ?? o.pct, need = n => Math.ceil(o.pct * n - 1e-9), enough = l => l.length >= (o.win || 10);
   for (const f of fx) {
     const c = betCtx(f.h, f.a, true); if (!c) continue;
     // jugadores: los que jugaron el último partido de su equipo (si no, puede que estén lesionados) y 20 minutos o más
@@ -1302,7 +1304,7 @@ function genCands(fx, o) {
         if (!enough(l) || q.ap[0].x.m.id !== lastId || avg(q.ap.slice(0, 10).map(a => a.l[2])) < 20) continue;
         for (const [st, mn] of GPL) {
           const vs = l.map(a => PV[st](a.l)).sort((a, b) => b - a), m = pmk(`p.${st}.${side}.${q.pid}`);
-          const r = lineDown(vs[need(l.length) - 1] - .5, mn, pm, x => betP(c, m, 'o' + x)); if (!r) continue;
+          const r = lineDown(vs[need(l.length) - 1] - .5, mn, pmP, x => betP(c, m, 'o' + x)); if (!r) continue;
           out.push({ f, m, o: 'o' + r.x, p: r.p, who: q.pid, hit: [[t, l.filter(a => PV[st](a.l) > r.x).length, l.length]], lab: `${pinfo(q.pid).name} (${TT(t).ab}): más de ${f1(r.x)} ${PBMK[st].w}` });
         }
       }
@@ -1314,7 +1316,7 @@ function genCands(fx, o) {
     const top = (l, g) => { const v = vals(l, g).sort((a, b) => b - a); return v.length >= Math.min(l.length, 5) ? v[need(v.length) - 1] : null; };
     const tryLines = (mk, lists, g, lab) => {
       const ks = lists.map(([, l]) => top(l, g)); if (ks.some(v => v == null)) return;
-      const r = lineDown(Math.min(...ks) - .5, .5, pm, x => betP(c, BMK[mk], 'o' + x)); if (!r) return;
+      const r = lineDown(Math.min(...ks) - .5, .5, pmT, x => betP(c, BMK[mk], 'o' + x)); if (!r) return;
       out.push({ f, m: BMK[mk], o: 'o' + r.x, p: r.p, who: f.id + mk, hit: lists.map(([t, l]) => { const v = vals(l, g); return [t, v.filter(z => z > r.x).length, v.length]; }), lab: lab(r.x) });
     };
     const H = TT(f.h), A = TT(f.a);
@@ -1326,13 +1328,13 @@ function genCands(fx, o) {
     // ganador: el que ganó al menos ese porcentaje de sus partidos
     for (const [ov, t, l, Tm] of [['1', f.h, la, H], ['2', f.a, lb, A]]) {
       const w = l.filter(x => x.res === 'V').length; if (w < need(l.length)) continue;
-      const p = betP(c, BMK.ml, ov); if (p != null && p >= pm && p <= GMAX) out.push({ f, m: BMK.ml, o: ov, p, who: f.id + 'ml', hit: [[t, w, l.length]], lab: `Gana ${Tm.n}` });
+      const p = betP(c, BMK.ml, ov); if (p != null && p >= pmT && p <= GMAX) out.push({ f, m: BMK.ml, o: ov, p, who: f.id + 'ml', hit: [[t, w, l.length]], lab: `Gana ${Tm.n}` });
     }
   }
   return out;
 }
-// n apuestas, las más cercanas al porcentaje elegido, repartidas entre los partidos: una por jugador o mercado y, mientras
-// se pueda, pocas por partido. En la lista, las más seguras arriba.
+// n apuestas, las de cuota más alta, repartidas entre los partidos: una por jugador o mercado y, mientras se pueda, pocas
+// por partido. En la lista, las de cuota más alta arriba.
 function genPick(cands, n, type) {
   const l = cands.filter(z => type === 'all' || (type === 'p') === !!z.m.isP).sort((a, b) => a.p - b.p);
   const games = new Set(l.map(z => z.f.id)).size, capG = Math.max(2, Math.ceil(n / Math.max(1, games)));
@@ -1342,7 +1344,7 @@ function genPick(cands, n, type) {
     if (used.has(z.who) || (perG[z.f.id] ?? 0) >= lim) continue;
     out.push(z); used.add(z.who); perG[z.f.id] = (perG[z.f.id] ?? 0) + 1;
   }
-  return out.sort((a, b) => b.p - a.p);
+  return out.sort((a, b) => a.p - b.p);
 }
 const genKey = z => [z.f.h, z.f.a, z.m.k, z.o].join('|');
 const genHit = z => z.hit.length > 1 ? z.hit.map(([t, k, n]) => `${TT(t).ab} ${k}/${n}`).join(' · ') : `${z.hit[0][1]} de ${z.hit[0][2]}`;
@@ -1376,29 +1378,31 @@ function vGen() {
     const inSlip = new Set(S.slip.map(slipKey)), gm = G.games, t0 = gm[0].dt, t1 = gm.at(-1).dt, same = t0.toDateString() === t1.toDateString();
     const dTxt = G.some ? plural(gm.length, 'partido elegido', 'partidos elegidos') : yJoin(G.days.map(x => x.lab === 'Hoy' || x.lab === 'Mañana' ? x.lab.toLowerCase() : x.wd));
     const head = `<div class="hd"><div><h2>${GEN.length ? plural(GEN.length, 'apuesta') : 'Sin apuestas'} · ${esc(dTxt)}</h2>
-      <p class="mut">${plural(gm.length, 'partido')}, ${+t0 === +t1 ? `a las ${hhmm(t0)}` : same ? `de las ${hhmm(t0)} a las ${hhmm(t1)}` : `del ${dsh(t0)}, ${hhmm(t0)}, al ${dsh(t1)}, ${hhmm(t1)}`} (hora de aquí). Al menos un ${S.gp}% en ${wTxt} y en el cálculo.</p></div>
+      <p class="mut">${plural(gm.length, 'partido')}, ${+t0 === +t1 ? `a las ${hhmm(t0)}` : same ? `de las ${hhmm(t0)} a las ${hhmm(t1)}` : `del ${dsh(t0)}, ${hhmm(t0)}, al ${dsh(t1)}, ${hhmm(t1)}`} (hora de aquí). Para acertar al menos un ${S.gp}%, con la línea más alta posible; todas se cumplieron en al menos un ${S.gp}% de ${wTxt}.</p></div>
       ${GEN.length ? `<div class="gact"><button type="button" class="more sm" data-gcopy>Copiar la lista</button><button type="button" class="more sm" data-gall>Añadir todas al boleto</button></div>` : ''}</div>`;
     const tips = [S.gp > 70 ? 'un porcentaje más bajo' : '', G.some || G.days.length < G.sl.length ? 'más partidos o días' : '', S.gt !== 'all' ? '«Todo»' : '', S.gw !== 10 ? '«Últimos 10»' : ''].filter(Boolean);
     list = head + (GEN.length ? `<ol class="gl">${GEN.map((z, i) => {
       const key = genKey(z), H = TT(z.f.h), A = TT(z.f.a);
       return `<li><span class="gn num">${i + 1}</span><div class="gt"><b>${esc(z.lab)}</b>
         <small><span class="tn">${badge(H, 16)}${esc(H.ab)} - ${esc(A.ab)}${badge(A, 16)}</span> · ${esc(fdt(z.f.dt))}</small>
-        <span class="gh"><em>${esc(genHit(z))}</em><span>Cálculo: ${pTxt(z.p)}</span></span></div>
+        <span class="gh"><em>${esc(genHit(z))}</em><span>en sus partidos</span></span></div>
         <button type="button" class="bo" data-bet="${esc(key)}" aria-pressed="${inSlip.has(key)}" aria-label="${esc(`${z.lab}, ${H.n} - ${A.n}. Cuota aproximada ${f2(casa(z.p))}. ${inSlip.has(key) ? 'Quitar del' : 'Añadir al'} boleto`)}"><span>${inSlip.has(key) ? 'En el boleto' : 'Añadir'}</span><b class="num">${f2(casa(z.p))}</b></button></li>`;
-    }).join('')}</ol>${GEN.length < S.gn ? `<p class="mut snote">Solo hay ${plural(GEN.length, 'apuesta')} que lleguen al ${S.gp}%${tips.length ? `. Para que salgan más, prueba con ${yJoin(tips).replace(/ y ([^y]*)$/, ' o $1')}` : ''}.</p>` : ''}`
-      : `<p class="empty">Ninguna apuesta llega al ${S.gp}% en ${wTxt} y en el cálculo${tips.length ? `. Prueba con ${yJoin(tips).replace(/ y ([^y]*)$/, ' o $1')}` : ''}.</p>`);
+    }).join('')}</ol>${GEN.length < S.gn ? `<p class="mut snote">Solo hay ${plural(GEN.length, 'apuesta')} que cumplan para un ${S.gp}%${tips.length ? `. Para que salgan más, prueba con ${yJoin(tips).replace(/ y ([^y]*)$/, ' o $1')}` : ''}.</p>` : ''}`
+      : `<p class="empty">Ninguna apuesta cumple para un ${S.gp}% con ${wTxt}${tips.length ? `. Prueba con ${yJoin(tips).replace(/ y ([^y]*)$/, ' o $1')}` : ''}.</p>`);
   }
   const n = S.slip.length, it = n ? slipItems() : [], tot = it.filter(x => x.odd != null);
   app.innerHTML = `<section class="green"><div class="wrap">${eyebrow()}<h1>Generador de apuestas</h1>${modeTabs('g')}
-    <p class="atn">Elige uno o varios días (y, si quieres, partidos concretos), cuántas apuestas quieres, el porcentaje mínimo de cada una y qué partidos de cada jugador o equipo se miran. Cada apuesta va por separado: con ellas haces la combinada que quieras en tu casa de apuestas.</p>
+    <p class="atn">Elige uno o varios días (y, si quieres, partidos concretos), cuántas apuestas quieres, el porcentaje mínimo de cada una y qué partidos de cada jugador o equipo se miran. Para ese porcentaje, salen las de cuota más alta. Cada apuesta va por separado: con ellas haces la combinada que quieras en tu casa de apuestas.</p>
     ${ctr}</div></section>
   <section class="wrap sec"><div class="bgrid"><div class="bmain"><article class="card gcard">${list}</article>
-    <details class="card bhow"><summary>¿Cómo se eligen y cuánto aciertan?</summary><p>Para cada jugador (puntos, rebotes, asistencias, triples y puntos + rebotes + asistencias) y cada equipo (sus puntos y sus triples; los puntos, rebotes, asistencias y triples del partido; y quién gana) se busca la línea más alta que se superó en al menos el porcentaje elegido de sus partidos: los 5 o los 10 últimos, o toda la temporada. Luego se baja de 1 en 1 hasta que nuestro cálculo (en los jugadores, sus minutos, lo que hace por minuto y el rival; en los equipos, lo que hacen y lo que conceden) también da ese porcentaje o más. Las que pasan del 96% se quitan: pagan 1,01 y las casas casi nunca las ofrecen.</p>
-    <p>De todas las que cumplen, salen las más cercanas al porcentaje elegido, que son las que más pagan: como mucho una por jugador y repartidas entre los partidos. En la lista, arriba las más seguras.</p>
+    <details class="card bhow"><summary>¿Cómo se eligen y cuánto aciertan?</summary>
+    <p>Se busca <b>la cuota más alta posible para el porcentaje que eliges</b>. Para cada jugador (puntos, rebotes, asistencias, triples y puntos + rebotes + asistencias) y cada equipo (sus puntos y sus triples; los puntos, rebotes, asistencias y triples del partido; y quién gana) se parte de la línea más alta que se superó en al menos ese porcentaje de sus partidos: los 5 o los 10 últimos, o toda la temporada. Luego se baja de 1 en 1 hasta que nuestro cálculo también la ve. De todas, salen las que más pagan: como mucho una por jugador y repartidas entre los partidos.</p>
+    <p>Con los jugadores se apura más: probándolo, nuestro cálculo se quedaba corto con estas apuestas (las que daba al 85% acertaron un 92-93%). Así que, para un 90%, basta con que el cálculo dé un 85%, y así con cada porcentaje. Con los equipos el cálculo acierta y casi no se apura; por eso casi siempre salen apuestas de jugadores.</p>
     <p><b>Lo hemos probado</b> con 38 días de esta temporada ya jugados, como si fuera la víspera de cada uno (solo con los datos de antes), sacando 10 apuestas cada día:</p>
     <table class="gtab"><thead><tr><th>Mínimo elegido</th><th>Acertaron</th><th>Cuota media</th></tr></thead><tbody>
-    <tr><td>70%</td><td>77-81%</td><td>1,34</td></tr><tr><td>75%</td><td>80-82%</td><td>1,25</td></tr><tr><td>80%</td><td>85-87%</td><td>1,18</td></tr><tr><td>85%</td><td>89-90%</td><td>1,11</td></tr><tr><td>90%</td><td>94-96%</td><td>1,04</td></tr></tbody></table>
-    <p class="mut snote">Según se miren los 5 o 10 últimos partidos o la temporada. Las de jugadores aciertan algo más que las de equipos.</p>
+    <tr><td>70%</td><td>73-78%</td><td>1,49</td></tr><tr><td>75%</td><td>77-80%</td><td>1,44</td></tr><tr><td>80%</td><td>82-84%</td><td>1,28</td></tr><tr><td>85%</td><td>90%</td><td>1,20</td></tr><tr><td>90%</td><td>92-93%</td><td>1,10</td></tr></tbody></table>
+    <p class="mut snote">Según se miren los 5 o 10 últimos partidos o la temporada.</p>
+    <p><b>La cuota</b> es la de nuestro cálculo, la misma que en «Por partido». En tu casa de apuestas puede ser algo más baja, sobre todo en estas, porque ellas también miran cómo llega cada jugador: compárala antes.</p>
     <p><b>Antes de apostar:</b> solo salen jugadores que jugaron el último partido de su equipo y que juegan 20 minutos o más, pero no sabemos si están lesionados o descansan ese día: mira las bajas. En la prueba, cerca de un 8% de las apuestas de jugadores se quedaron sin jugar (en las casas, normalmente se anulan). Si tu casa no tiene la línea exacta, elige la más parecida por debajo (por ejemplo, «10 o más» en vez de «más de 11,5»): es más segura.</p></details>
   </div>${slipCard()}</div></section>
   ${n ? `<div class="sbar"><button type="button" data-sgo>${ICON.ticket}<span>Boleto · ${plural(n, 'apuesta')}</span><b>${tot.length ? (S.bm === 'c' ? 'Cuota ' + f2(tot.reduce((a, x) => a * x.odd, 1)) : eur(tot.reduce((a, x) => a + stake() * x.odd, 0))) : ''}</b></button></div>` : ''}`;
