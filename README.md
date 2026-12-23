@@ -106,7 +106,8 @@ La página principal (`index.html`, diseño "Golmetría") tiene estas secciones:
 - **Directo** (`#directo`, botón rojo de arriba): los partidos de cada día de todas las competiciones,
   de las de un país o de una sola (se elige en la fila de países y competiciones), con marcador y
   minuto. Se cambia de día con las flechas, la tira de días o el **calendario**, que enseña el mes
-  entero con el número de partidos de cada día. Al pulsar un partido se ven sus estadísticas (goles,
+  entero con el número de partidos de cada día. Cada partido lleva a la derecha un botón **Analizar** que abre ese
+  partido en Analizar. Al pulsar un partido se ven sus estadísticas (goles,
   posesión, tiros, tiros a puerta, córners, faltas, tarjetas, fueras de juego y paradas) del partido
   entero, de la 1ª o de la 2ª parte, y sus goles y tarjetas. Se consulta ESPN al momento desde el
   navegador y, mientras hay partidos en juego, se actualiza sola cada 30 segundos.

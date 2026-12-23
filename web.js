@@ -1133,8 +1133,10 @@ function liveStats(m, j, items) {
   };
   return { val, has: !!(box.h || box.a), kev };
 }
+// un partido de Directo se puede analizar si su competición está en la web y sus dos equipos juegan en ella
+const canCmp = m => { const inC = id => curComps(id).some(x => x?.id === m.lg); return !!COMP[m.lg] && inC(m.h.T.id) && inC(m.a.T.id); };
 function lPanel(m) {
-  const inC = id => curComps(id).some(x => x?.id === m.lg), o = LV.sum[m.id], cmp = COMP[m.lg] && inC(m.h.T.id) && inC(m.a.T.id);
+  const o = LV.sum[m.id], cmp = canCmp(m);
   const toCmp = `<button type="button" class="more sm" data-lcmp="${esc(m.lg)}|${esc(m.h.T.id)}|${esc(m.a.T.id)}">${ICON.cmp}Analizar este partido</button>`;
   if (!o?.j) return o?.err ? `<p class="empty">No se han podido cargar las estadísticas de este partido (${esc(o.err)}). <button type="button" class="more sm" data-lretry="${esc(m.id)}">Reintentar</button></p>`
     : '<p class="mut lload">Cargando estadísticas…</p>';
@@ -1162,12 +1164,15 @@ function lPanel(m) {
 function lRow(m) {
   const key = m.lg + '|' + m.id, on = LV.x === key, live = isLive(m), sc = m.h.sc == null ? '' : `${m.h.sc} - ${m.a.sc}`;
   const pen = m.h.so != null && m.a.so != null ? `<small>${m.h.so}-${m.a.so} pen.</small>` : '';
-  return `<li><button type="button" class="lm${live ? ' on' : ''}" data-lx="${esc(key)}" aria-expanded="${on}">
+  // a la derecha, «Analizar» lleva a ese partido en Analizar (si no se puede, un hueco igual para que las filas cuadren)
+  const an = canCmp(m) ? `<button type="button" class="lan" data-lcmp="${esc(m.lg)}|${esc(m.h.T.id)}|${esc(m.a.T.id)}" aria-label="${esc(`Analizar ${m.h.T.n} - ${m.a.T.n}`)}">${ICON.cmp}<span>Analizar</span></button>`
+    : `<span class="lan ph" aria-hidden="true">${ICON.cmp}<span>Analizar</span></span>`;
+  return `<li><div class="lmw"><button type="button" class="lm${live ? ' on' : ''}" data-lx="${esc(key)}" aria-expanded="${on}">
     <span class="lst">${live ? '<i class="ldot" aria-hidden="true"></i>' : ''}${esc(stTxt(m))}</span>
     <span class="ltm h${m.h.w ? ' w' : ''}"><span class="nm"><span class="nl">${esc(m.h.T.n)}</span><span class="ns">${esc(m.h.T.s)}</span></span>${badge(m.h.T, 24)}</span>
     <span class="lsc${sc ? '' : ' pend'}">${sc || 'vs'}${pen}</span>
     <span class="ltm a${m.a.w ? ' w' : ''}">${badge(m.a.T, 24)}<span class="nm"><span class="nl">${esc(m.a.T.n)}</span><span class="ns">${esc(m.a.T.s)}</span></span></span>
-    <svg class="chev" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg></button>
+    <svg class="chev" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg></button>${an}</div>
     ${on ? `<div class="lpanel" role="region" aria-label="${esc(`Estadísticas de ${m.h.T.n} - ${m.a.T.n}`)}">${lPanel(m)}</div>` : ''}</li>`;
 }
 // calendario de un mes para saltar a cualquier día; marca los días con partidos (y cuántos)
