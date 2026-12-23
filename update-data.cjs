@@ -143,6 +143,7 @@ function parseEvent(ev, type, teams) {
   const hg = num(H.score?.value ?? H.score), ag = num(A.score?.value ?? A.score);
   if (hg == null || ag == null) return null;
   // eventos: [lado, tipo, parte, minuto]  tipo: G gol, P penalti, O en propia, Y amarilla, R roja
+  // (M, penalti fallado o parado, sale del resumen del partido: ver missedPens)
   // parte: 1, 2 o 3 (prórroga)
   const ev2 = [];
   for (const d of c.details ?? []) {
@@ -170,6 +171,27 @@ function parseEvent(ev, type, teams) {
   if (so[0] != null && so[1] != null && so[0] + so[1] > 0) m.pen = so; // tanda de penaltis
   return m;
 }
+
+// Penaltis fallados o parados de un partido: el marcador solo trae los que acaban en gol, el resumen del
+// partido (keyEvents) trae todos: fallados, parados y al palo. La tanda final no cuenta. null = el resumen no
+// tiene esa lista. m.pk: PK_V = revisado con esta versión; 0 = el resumen no tiene la lista (no se vuelve a pedir).
+const PK_V = 2, PEN_TYPES = new Set();
+function missedPens(sum, m) {
+  const K = sum?.keyEvents;
+  if (!Array.isArray(K) || !K.length) return null;
+  const out = [];
+  for (const k of K) {
+    const t = k.type?.type ?? '';
+    if (/penal/i.test(t)) PEN_TYPES.add(t);
+    if (!/^penalty---(missed|saved|hit-woodwork)/.test(t) || k.shootout || (k.period?.number ?? 0) >= 5) continue;
+    const tid = String(k.team?.id ?? ''), side = tid === m.h ? 'h' : tid === m.a ? 'a' : null;
+    if (!side) continue;
+    const clock = k.clock?.displayValue, pn = k.period?.number;
+    out.push([side, 'M', pn === 1 || pn === 2 ? pn : pn >= 3 ? 3 : half(clock), cleanMin(clock)]);
+  }
+  return out;
+}
+const evAt = e => e[2] * 1000 + (parseInt(e[3], 10) || 0) + (Number(String(e[3]).split('+')[1]) || 0) / 100;
 
 const ROSTER_POS = { G: 'POR', D: 'DEF', M: 'MED', F: 'DEL' };
 const POS = p => {
@@ -471,6 +493,7 @@ async function updateComp([id, name, short, country, type, past, lg]) {
         const m = parseEvent(e, type, teams);
         if (m && old) { // se conservan los datos sacados de las jugadas
           if (old.hp) m.hp = old.hp;
+          if (old.pk != null) { m.pk = old.pk; m.ev = m.ev.concat((old.ev ?? []).filter(e => e[1] === 'M')).sort((a, b) => evAt(a) - evAt(b)); }
           for (const k of ['hs', 'as']) for (const [x, v] of Object.entries(old[k])) if (/(1|90)$/.test(x)) m[k][x] = v;
         }
         if (m) have.set(m.id, m);
@@ -505,6 +528,29 @@ async function updateComp([id, name, short, country, type, past, lg]) {
   if (dropped.length) console.error(`  ${id}: descartados por falta de estadísticas: ${dropped.map(([k, g]) => `${k} (${g[1]}/${g[0]})`).join(', ')}`);
   const kept = new Set(matches.map(m => m.id));
   // hp: 1 = jugadas ya revisadas; 2 = revisadas también para la prórroga
+  // jugadores: solo temporada actual
+  let pf = read(`${id}-players.json`) ?? {};
+  if (pf.v !== 3) pf = {}; // formato anterior: se vuelve a descargar
+  const info = pf.info ?? {};
+  const lines = pf.matches ?? {};
+  // Resumen de cada partido: penaltis fallados (una vez por partido, ver missedPens) y, en la temporada
+  // actual, estadísticas de los jugadores.
+  // lines: null = ESPN no tiene alineaciones de ese partido (pasa en las primeras rondas de copa): no se vuelve a pedir
+  const old = Date.now() - 3 * 864e5, newLines = [];
+  const pkOld = m => m.pk == null || (m.pk > 0 && m.pk < PK_V);
+  const sums = matches.filter(m => pkOld(m) || (m.s === season && !(m.id in lines)));
+  await pool(sums, 8, async m => {
+    const sum = await get(`${BASE}/${id}/summary?event=${m.id}`);
+    if (!sum) return; // fallo de red: se reintenta otro día
+    if (pkOld(m)) {
+      const mp = missedPens(sum, m);
+      if (mp) { m.pk = PK_V; m.ev = m.ev.filter(e => e[1] !== 'M').concat(mp).sort((a, b) => evAt(a) - evAt(b)); } else if (Date.parse(m.d) < old) m.pk = 0;
+    }
+    if (m.s === season && !(m.id in lines)) {
+      const p = parsePlayers(sum, info);
+      if (p) { lines[m.id] = p; newLines.push(m); } else if (Date.parse(m.d) < old) lines[m.id] = null;
+    }
+  });
   const noHalf = matches.filter(m => m.s === season && (!m.hp || (m.et && m.hp < 2)));
   await pool(noHalf, 8, async m => { if (await halfStats(id, m)) m.hp = m.et ? 2 : 1; });
 
@@ -527,20 +573,6 @@ async function updateComp([id, name, short, country, type, past, lg]) {
     current: [...cur].filter(t => teams[t]), teams: saveTeams, years: [...years].sort(), table, next, cal, matches,
   }, read(`${id}.json`)); // se relee: prev comparte los partidos que se acaban de completar
 
-  // jugadores: solo temporada actual
-  let pf = read(`${id}-players.json`) ?? {};
-  if (pf.v !== 3) pf = {}; // formato anterior: se vuelve a descargar
-  const info = pf.info ?? {};
-  const lines = pf.matches ?? {};
-  // null = ESPN no tiene alineaciones de ese partido (pasa en las primeras rondas de copa): no se vuelve a pedir
-  const todo = matches.filter(m => m.s === season && !(m.id in lines));
-  const old = Date.now() - 3 * 864e5;
-  await pool(todo, 8, async m => {
-    const sum = await get(`${BASE}/${id}/summary?event=${m.id}`);
-    if (!sum) return; // fallo de red: se reintenta otro día
-    const p = parsePlayers(sum, info);
-    if (p) lines[m.id] = p; else if (Date.parse(m.d) < old) lines[m.id] = null;
-  });
   for (const k of Object.keys(lines)) if (!kept.has(k) || have.get(k).s !== season) delete lines[k];
   // Plantilla oficial de cada equipo (todos los jugadores, hayan jugado o no) y, con ella, la posición
   // y el equipo actual de cada jugador. Se pide de nuevo cada semana, o antes si el equipo ha jugado
@@ -548,7 +580,7 @@ async function updateComp([id, name, short, country, type, past, lg]) {
   // sq[equipo] = { u: día, l: [[id, nombre, dorsal, posición, nacimiento]] }
   const sq = pf.sq ?? {};
   const day = new Date().toISOString().slice(0, 10), weekAgo = new Date(Date.now() - 7 * 864e5).toISOString().slice(0, 10);
-  const need = new Set(todo.filter(m => lines[m.id]).flatMap(m => [m.h, m.a]));
+  const need = new Set(newLines.flatMap(m => [m.h, m.a]));
   for (const i of Object.values(info)) if (!i[1] && i[3]) need.add(i[3]);
   for (const t of cur) if (!sq[t] || sq[t].u < weekAgo) need.add(t);
   const tids = [...need].filter(t => cur.has(t));
@@ -570,7 +602,7 @@ async function updateComp([id, name, short, country, type, past, lg]) {
 
   const curM = matches.filter(m => m.s === season), hp = curM.filter(m => m.hs.c1 != null && m.as.c1 != null).length;
   console.error(`${name}: ${matches.length} partidos (${curM.length} esta temporada, ${curM.length ? Math.round(100 * hp / curM.length) : 0}% con córners por partes), ${next.length} próximos, ` +
-    `${todo.length} resúmenes y ${noHalf.length} jugadas nuevas, ${requests - r0} peticiones, ${Math.round((Date.now() - t0) / 1000)} s${changed ? '' : ' (sin cambios)'}`);
+    `${sums.length} resúmenes y ${noHalf.length} jugadas nuevas, ${requests - r0} peticiones, ${Math.round((Date.now() - t0) / 1000)} s${changed ? '' : ' (sin cambios)'}`);
 }
 
 // Catálogo de competiciones y equipos.
@@ -605,5 +637,5 @@ function buildIndex() {
     catch (e) { console.error('ERROR', c[0], e.message); process.exitCode = 1; }
   }
   write('index.json', buildIndex());
-  console.error(`Total: ${requests} peticiones`);
+  console.error(`Total: ${requests} peticiones${PEN_TYPES.size ? ` · penaltis vistos: ${[...PEN_TYPES].join(', ')}` : ''}`);
 })();

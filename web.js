@@ -97,7 +97,8 @@ function teamObj(id, t) {
 }
 
 // partido de data/<competición>.json -> estructura de la interfaz
-// ev: [lado, tipo, parte, minuto]  tipo G/P/O = gol (normal, penalti, en propia), Y amarilla, R roja; parte 3 = prórroga
+// ev: [lado, tipo, parte, minuto]  tipo G/P/O = gol (normal, penalti, en propia), M penalti fallado o parado,
+// Y amarilla, R roja; parte 3 = prórroga. r.pk > 0: los penaltis fallados del partido están revisados.
 // En los partidos con prórroga las estadísticas son las de los 90 minutos, como en las apuestas.
 function conv(r, comp) {
   const ev = r.ev ?? [], et = !!r.et;
@@ -105,12 +106,15 @@ function conv(r, comp) {
   const goalsOf = k => ev.filter(e => e[0] === k && isG(e));
   const ok = goalsOf('h').length === r.hg && goalsOf('a').length === r.ag; // minutos de los goles completos
   const side = k => {
-    const s = r[k + 's'] ?? {}, mine = ev.filter(e => e[0] === k && in90(e)), ys = mine.filter(e => e[1] === 'Y');
+    const s = r[k + 's'] ?? {}, mine = ev.filter(e => e[0] === k && in90(e)), ys = mine.filter(e => e[1] === 'Y'), pens = t => mine.filter(e => t.includes(e[1]));
     const v = key => (et ? s[key + '90'] : s[key]) ?? null;
     return {
       g: et && ok ? goalsOf(k).filter(in90).length : k === 'h' ? r.hg : r.ag, g1: ok ? goalsOf(k).filter(e => e[2] === 1).length : null,
       c: v('c'), c1: s.c1 ?? null, f: v('f'), f1: s.f1 ?? null, sot: v('sot'), sot1: s.sot1 ?? null, sh: v('sh'), sh1: s.sh1 ?? null,
       y: ys.length, y1: ys.filter(e => e[2] === 1).length, rd: mine.filter(e => e[1] === 'R').length,
+      // penaltis: pg goles de penalti; pa penaltis a favor (marcados o fallados)
+      pg: ok ? pens('P').length : null, pg1: ok ? pens('P').filter(e => e[2] === 1).length : null,
+      pa: ok && r.pk > 0 ? pens('PM').length : null, pa1: ok && r.pk > 0 ? pens('PM').filter(e => e[2] === 1).length : null,
     };
   };
   const st = { h: side('h'), a: side('a') };
@@ -222,6 +226,12 @@ const MET = [
   { k: 'gf', n: 'Goles marcados', f: (x, p) => V(x.F, 'g', p), th: [.5, 1.5, 2.5], th2: [.5, 1.5] },
   { k: 'ga', n: 'Goles recibidos', f: (x, p) => V(x.A, 'g', p), th: [.5, 1.5, 2.5], th2: [.5, 1.5] },
   { k: 'gt', n: 'Goles en el partido', tot: 1, f: (x, p) => add(V(x.F, 'g', p), V(x.A, 'g', p)), th: [1.5, 2.5, 3.5], th2: [.5, 1.5, 2.5] },
+  // penaltis: low = casi nunca pasan, así que «menos de 0,5» no se destaca
+  { k: 'pg', n: 'Goles de penalti', low: 1, f: (x, p) => V(x.F, 'pg', p), th: [.5, 1.5], th2: [.5],
+    note: 'Penaltis que marca el equipo en los 90 minutos. La tanda de penaltis de las eliminatorias no cuenta.' },
+  { k: 'pt', n: 'Penaltis en el partido', tot: 1, low: 1, f: (x, p) => add(V(x.F, 'pa', p), V(x.A, 'pa', p)), th: [.5, 1.5], th2: [.5],
+    det: (x, p) => { const a = add(V(x.F, 'pa', p), V(x.A, 'pa', p)), g = add(V(x.F, 'pg', p), V(x.A, 'pg', p)); return a ? `${plural(g, 'marcado')} y ${plural(a - g, 'fallado')}` : ''; },
+    note: 'Penaltis pitados a cualquiera de los dos equipos en los 90 minutos, marcados o fallados. La tanda de penaltis de las eliminatorias no cuenta.' },
   { k: 'cf', n: 'Córners a favor', f: (x, p) => V(x.F, 'c', p), th: [3.5, 4.5, 5.5, 6.5], th2: [1.5, 2.5, 3.5] },
   { k: 'ca', n: 'Córners en contra', f: (x, p) => V(x.A, 'c', p), th: [3.5, 4.5, 5.5, 6.5], th2: [1.5, 2.5, 3.5] },
   { k: 'ct', n: 'Córners totales', tot: 1, f: (x, p) => add(V(x.F, 'c', p), V(x.A, 'c', p)), th: [7.5, 8.5, 9.5, 10.5, 11.5], th2: [3.5, 4.5, 5.5] },
@@ -252,19 +262,20 @@ const POS = { POR: 'Portero', DEF: 'Defensa', MED: 'Centrocampista', DEL: 'Delan
 
 /* ---------- Estado ---------- */
 const KEY = 'golmetria-espn-v1';
-const S = { lg: 'esp.1', lc: {}, ab: {}, t: {}, cs: {}, rs: {}, cj: {}, cv: {}, cl: {}, cn: {}, n: 10, scope: 'all', venue: 'all', show: ['gf', 'ga', 'ct', 'cw', 'cf', 'yf', 'sf', 'ff'], per: {}, open: null,
+const S = { lg: 'esp.1', lc: {}, ab: {}, t: {}, cs: {}, rs: {}, cj: {}, cv: {}, cl: {}, cn: {}, cu: {}, n: 10, scope: 'all', venue: 'all', show: ['gf', 'ga', 'pg', 'pt', 'ct', 'cw', 'cf', 'yf', 'sf', 'ff'], per: {}, open: null,
   tn: 10, tv: 'all', tm: 'ct', ts: 'min', pn: 0, pt: '', pp: '', ps: 'g', plim: 30, pl: null, dk: 'sot', dx: null,
-  sqt: 0, xp: null, dn: 10, dv: 'pct', ds: 'all', coAll: false, lrow: '*', at: 'st' };
+  sqt: 0, xp: null, dn: 10, dv: 'pct', ds: 'all', coAll: false, lrow: '*', at: 'st', hid: [] };
 try { const o = JSON.parse(localStorage.getItem(KEY) || '{}'); if (o && typeof o === 'object') Object.assign(S, o); } catch (e) { /* sin localStorage */ }
-for (const k of ['lc', 'ab', 't', 'cs', 'rs', 'cj', 'cv', 'cl', 'cn', 'per']) if (!S[k] || typeof S[k] !== 'object' || Array.isArray(S[k])) S[k] = {};
+for (const k of ['lc', 'ab', 't', 'cs', 'rs', 'cj', 'cv', 'cl', 'cn', 'per', 'cu']) if (!S[k] || typeof S[k] !== 'object' || Array.isArray(S[k])) S[k] = {};
 const save = () => { try { localStorage.setItem(KEY, JSON.stringify({ ...S, pl: null, open: null, xp: null })); } catch (e) { /* nada */ } };
 S.open = null; S.pl = null; S.xp = null;
 if (![5, 10, 0].includes(S.dn)) S.dn = 10;
 if (!['*', 'co'].includes(S.lrow)) S.lrow = '*';
 if (!['st', 'pl'].includes(S.at)) S.at = 'st';
+if (!Array.isArray(S.hid)) S.hid = []; // estadísticas destacadas que se han quitado a mano
 // estadísticas nuevas: se enseñan una vez a quien ya tenía elegidas las suyas
 if (!Array.isArray(S.nw)) S.nw = [];
-for (const k of ['cw']) if (!S.nw.includes(k)) { if (Array.isArray(S.show) && !S.show.includes(k)) S.show.push(k); S.nw.push(k); }
+for (const k of ['cw', 'pg', 'pt']) if (!S.nw.includes(k)) { if (Array.isArray(S.show) && !S.show.includes(k)) S.show.push(k); S.nw.push(k); }
 S.coAll = S.coAll === true;
 // Al abrir la web (o pestaña nueva) Analizar empieza en el próximo partido de cada competición;
 // los equipos que se elijan se mantienen mientras dure la visita (también al recargar).
@@ -361,13 +372,17 @@ function sentence(m, a, b, A, B, na, nb, h) {
 }
 
 // filas de una tarjeta: [id, texto, texto corto, prueba, «con ...»]; las normales son líneas «Más de X»
-const rowsOf = (m, th) => m.rows ?? th.map(x => [x, `Más de ${f1(x)}`, `+${f1(x)}`, v => v > x, `con más de ${f1(x)}`]);
+const rowsOf = (m, th, und) => m.rows ?? th.map(x => und ? [x, `Menos de ${f1(x)}`, `Menos ${f1(x)}`, v => v < x, `con menos de ${f1(x)}`]
+  : [x, `Más de ${f1(x)}`, `+${f1(x)}`, v => v > x, `con más de ${f1(x)}`]);
 const signed = v => { const t = Number.isInteger(v) ? String(Math.abs(v)) : f1(Math.abs(v)); return v > 0 ? '+' + t : v < 0 ? '−' + t : '0'; };
 // win: partidos de esta tarjeta ({ n: 5, 10 o 0, h: entre ellos }), elegidos en la propia tarjeta (Analizar)
+const halfOf = (m, sides) => sides.some(s => s.l.some(x => m.f(x, '1') != null));
+const perOf = (m, sides, pk) => halfOf(m, sides) ? S.per[pk] || 'ft' : 'ft';
 function statCard(L, m, sides, ctx, h, multi, win) {
   const pk = ctx + m.k;
-  const hasHalf = sides.some(s => s.l.some(x => m.f(x, '1') != null));
-  const p = hasHalf ? S.per[pk] || 'ft' : 'ft', R = rowsOf(m, p === 'ft' ? m.th : m.th2);
+  const hasHalf = halfOf(m, sides);
+  // und: la tarjeta cuenta «menos de X» en vez de «más de X» (se elige en la propia tarjeta)
+  const und = !m.dif && S.cu[pk] === 1, p = perOf(m, sides, pk), R = rowsOf(m, p === 'ft' ? m.th : m.th2, und);
   const vals = sides.map(s => s.l.map(x => ({ x, v: m.f(x, p) })).filter(o => o.v != null));
   const av = vals.map(a => avg(a.map(o => o.v)));
   const cnt2 = (i, r) => { const n = vals[i].length, k = vals[i].filter(o => r[3](o.v)).length; return { n, k, pc: pct(k, n) }; };
@@ -420,7 +435,7 @@ function statCard(L, m, sides, ctx, h, multi, win) {
         const O = TT(xx.opp), hn = TT(xx.m.h).n, an = TT(xx.m.a).n, dt = xx.m.dt, nt = scNote(xx.m), sv = m.shown ? m.shown(xx, p) : v;
         return { v, lab: m.dif ? signed(v) : v, ok: r[3](v), code: h ? `${String(dt.getMonth() + 1).padStart(2, '0')}/${String(dt.getFullYear()).slice(2)}` : O.ab, c1: O.c1, c2: O.c2, logo: O.logo,
           aria: `${fd(xx.m)}, ${xx.home ? 'en casa' : 'fuera'} contra ${O.n}: ${m.dif ? `córners ${sv}` : v}`,
-          tip: `<b>${esc(fd(xx.m))}</b> · ${esc(cshort(xx.m))}${isCur(xx.m) ? '' : ' · temp. ' + ssl(xx.m)}<br>${esc(hn)} ${sc90(xx.m)} ${esc(an)}${nt ? `<br><small>${esc(nt)}</small>` : ''}<br>${m.dif ? `Córners (${esc(s.T.ab)}-${esc(O.ab)}): <b>${esc(sv)}</b>` : `${esc(m.n)}: <b>${v}</b>`}`,
+          tip: `<b>${esc(fd(xx.m))}</b> · ${esc(cshort(xx.m))}${isCur(xx.m) ? '' : ' · temp. ' + ssl(xx.m)}<br>${esc(hn)} ${sc90(xx.m)} ${esc(an)}${nt ? `<br><small>${esc(nt)}</small>` : ''}<br>${m.dif ? `Córners (${esc(s.T.ab)}-${esc(O.ab)}): <b>${esc(sv)}</b>` : `${esc(m.n)}: <b>${v}</b>${m.det && v ? ` <small>(${esc(m.det(xx, p))})</small>` : ''}`}`,
           row: [fd(xx.m), `${hn} ${sc90(xx.m)} ${an}${multi ? ' · ' + cshort(xx.m) : ''}`, sv] };
       });
       PEND.push({ items, x: m.dif ? 0 : r[0], dif: !!m.dif, col: s.col, label: `${s.T.n}: ${m.n} por partido, ${r[4]} en ${k} de ${n}` });
@@ -430,13 +445,61 @@ function statCard(L, m, sides, ctx, h, multi, win) {
     }).join('');
     const sw = `<i style="background:${sides.length > 1 ? 'linear-gradient(90deg,var(--a) 50%,var(--b) 50%)' : sides[0].col}"></i>`;
     body = `${chips}${charts}
-    <div class="lgd">${m.dif ? `<span>${sw}${esc(r[1])}</span><span><i style="background:var(--sub)"></i>El resto</span>` : `<span>${sw}Supera la línea</span><span><i style="background:var(--sub)"></i>No la supera</span><span><i class="dash"></i>Línea ${f1(r[0])}</span>`}</div>
+    <div class="lgd">${m.dif ? `<span>${sw}${esc(r[1])}</span><span><i style="background:var(--sub)"></i>El resto</span>` : `<span>${sw}${und ? 'Por debajo de la línea' : 'Supera la línea'}</span><span><i style="background:var(--sub)"></i>${und ? 'La supera' : 'No la supera'}</span><span><i class="dash"></i>Línea ${f1(r[0])}</span>`}</div>
     ${miss}<p class="mut hint">${m.dif ? 'Cada barra es la diferencia de córners con el rival: hacia arriba, más córners; hacia abajo, menos. Pulsa una barra para ver el partido.' : 'Pulsa otra línea para ver su porcentaje, o una barra para ver el partido.'} Del partido más antiguo (izquierda) al más reciente.</p>`;
   }
   const wseg = win ? seg(pk, [[5, 'Últ. 5'], [10, 'Últ. 10'], [0, win.h ? 'Todos' : 'Temp.']], win.n, `Partidos de ${m.n}`, 'cn') : '';
-  return `<article class="card stat" id="st-${pk}"><div class="hd"><h3>${esc(m.n)}</h3>${tabs}</div>
-  ${hasHalf || wseg ? `<div class="pseg">${hasHalf ? seg(pk, [['ft', 'Partido'], ['1', '1ª parte'], ['2', '2ª parte']], p, 'Periodo de ' + m.n, 'per') : ''}${wseg}</div>` : ''}
-  ${hasHalf ? '' : '<p class="mut nohalf">Este dato no está por partes en estos partidos.</p>'}${top}${body}</article>`;
+  const useg = m.dif ? '' : seg(pk, [[0, 'Más de'], [1, 'Menos de']], und ? 1 : 0, `Contar ${m.n} por encima o por debajo de la línea`, 'cu');
+  return `<article class="card stat${win?.hot ? ' hot' : ''}" id="st-${pk}"><div class="hd"><h3>${esc(m.n)}${win?.hot ? '<span class="htag">Destacada</span>' : ''}</h3>${tabs}</div>
+  <div class="pseg">${hasHalf ? seg(pk, [['ft', 'Partido'], ['1', '1ª parte'], ['2', '2ª parte']], p, 'Periodo de ' + m.n, 'per') : ''}${wseg}${useg}</div>
+  ${hasHalf ? '' : '<p class="mut nohalf">Este dato no está por partes en estos partidos.</p>'}${top}${m.note ? `<p class="mut snote">${esc(m.note)}</p>` : ''}${body}</article>`;
+}
+
+/* ---------- Lo más destacado (Analizar) ---------- */
+// Un patrón es una línea («más de X» o «menos de X») que se cumple en al menos el 70% de los partidos elegidos
+// y al menos 15 puntos más que lo normal en la competición (el porcentaje de todos sus equipos esta temporada).
+// De cada estadística se queda la línea que más destaca (porcentaje más diferencia con lo normal).
+// En las del partido (goles, córners… de los dos equipos) cuentan los partidos de los dos equipos juntos y
+// cada uno tiene que llegar al 60%; en las demás, cada equipo por su lado. Hacen falta 4 partidos con el dato.
+const HOT = 70, HOT1 = 60, LIFT = 15, BV = {};
+function baseRate(L, m, p, r, under) {
+  const vs = BV[`${L.id}|${m.k}|${p}`] ??= (L.cur.length >= 60 ? L.cur : L.ms.slice(0, 400))
+    .flatMap(x => [per(x, x.h), per(x, x.a)]).map(x => m.f(x, p)).filter(v => v != null);
+  return vs.length >= 30 ? pct(vs.filter(v => r[3](v) !== under).length, vs.length) : null;
+}
+function hotPats(L, m, sides, p) {
+  const R = rowsOf(m, p === 'ft' ? m.th : m.th2), vals = sides.map(s => s.l.map(x => m.f(x, p)).filter(v => v != null));
+  const out = [];
+  for (const g of m.tot && sides.length === 2 ? [[0, 1]] : sides.map((_, i) => [i])) {
+    if (g.some(i => vals[i].length < 4)) continue;
+    const at = (r, under) => {
+      const per = g.map(i => { const n = vals[i].length, k = vals[i].filter(v => r[3](v) !== under).length; return { i, n, k, pc: pct(k, n) }; });
+      const n = per.reduce((a, o) => a + o.n, 0), k = per.reduce((a, o) => a + o.k, 0);
+      const pc = pct(k, n), base = baseRate(L, m, p, r, under);
+      return { m, p, r, under, per, n, k, pc, base, lift: base == null ? 0 : pc - base };
+    };
+    const ok = o => o.pc >= HOT && o.per.every(q => q.pc >= HOT1) && (o.base == null ? o.pc >= 80 : o.lift >= LIFT);
+    const cand = [...R.filter(r => r[0] !== 'd').map(r => at(r, false)), ...(m.dif || m.low ? [] : R.map(r => at(r, true)))].filter(ok);
+    const best = cand.reduce((b, o) => !b || o.pc + o.lift > b.pc + b.lift ? o : b, null);
+    if (best) out.push(best);
+  }
+  return out;
+}
+const hotLine = o => o.under ? `Menos de ${f1(o.r[0])}` : o.r[1];
+function hotCard(L, list, sides) {
+  const head = `<div class="hd"><div><h2>Lo más destacado</h2><p class="mut">${list.length
+    ? `Lo que más se repite en los partidos de los dos equipos (70% o más) y se sale de lo normal en ${esc(L.short)}, de mayor a menor porcentaje. Pulsa uno para ver su gráfica.`
+    : `Ninguna estadística se repite en el 70% de los partidos elegidos más de lo normal en ${esc(L.short)}. Prueba con otros partidos (últimos 5, 10 o temporada).`}</p></div></div>`;
+  if (!list.length) return `<article class="card hotc">${head}</article>`;
+  return `<article class="card hotc">${head}<ol class="hl">${list.map((o, j) => {
+    const one = o.per.length === 1, T = one ? sides[o.per[0].i].T : null, line = hotLine(o), when = o.p === 'ft' ? '' : ` · ${o.p}ª parte`;
+    const who = one ? T.n : 'los dos equipos', col = one ? sides[o.per[0].i].col : 'linear-gradient(90deg,var(--a),var(--b))';
+    return `<li><button type="button" class="hli" data-hl="${o.m.k}|${o.r[0]}|${o.under ? 1 : 0}" aria-label="${esc(`${o.m.n}${when}, ${who}: ${line.toLowerCase()} en el ${o.pc}% de los partidos, ${o.k} de ${o.n}${o.base == null ? '' : `; lo normal es un ${o.base}%`}. Ver gráfica`)}">
+      <span class="hlr">${j + 1}</span>
+      <span class="hlt"><b>${esc(o.m.n)}${when ? `<small>${esc(when)}</small>` : ''}</b><span class="tn">${one ? badge(T, 18) : sides.map(s => badge(s.T, 18)).join('')}${esc(one ? T.ab : 'Los dos')} · ${esc(line)}</span></span>
+      <span class="hlp"><b class="num">${o.pc}%</b><small>${o.per.map(q => `${one ? '' : esc(sides[q.i].T.ab) + ' '}${q.k}/${q.n}`).join(' · ')}</small>${o.base == null ? '' : `<small>Lo normal: ${o.base}%</small>`}</span>
+      <span class="hlb" aria-hidden="true"><i style="width:${o.pc}%;background:${col}"></i></span></button></li>`;
+  }).join('')}</ol></article>`;
 }
 
 /* ---------- Gráfico de barras por partido ---------- */
@@ -513,9 +576,22 @@ function vCompare(L) {
     const m = MK[k], va = la.map(x => m.f(x, 'ft')).filter(v => v != null), vb = lb.map(x => m.f(x, 'ft')).filter(v => v != null), a = avg(va), b = avg(vb), mx = Math.max(a, b) || 1;
     return `<div class="drow"><span class="dv va">${va.length ? f1(a) : '—'}</span><div class="dt ta" aria-hidden="true"><i style="width:${a / mx * 100}%"></i></div><span class="dl">${m.n}</span><div class="dt tb" aria-hidden="true"><i style="width:${b / mx * 100}%"></i></div><span class="dv vb">${vb.length ? f1(b) : '—'}</span></div>`;
   }).join('');
+  // partidos de cada tarjeta (puede mirar otros, últimos 5, 10 o temporada, sin cambiar las demás).
+  // Lo más destacado se calcula con los partidos de arriba y el partido completo, para que cambiar una tarjeta
+  // no la mueva de sitio.
+  const CS = {}, hot = [], gen = [{ T: A, l: la, col: 'var(--a)' }, { T: B, l: lb, col: 'var(--b)' }];
+  for (const m of MET) {
+    const n = [5, 10, 0].includes(S.cn['c' + m.k]) ? S.cn['c' + m.k] : S.n, [xa, xb] = lists(n);
+    CS[m.k] = { n, sides: [{ T: A, l: xa, col: 'var(--a)' }, { T: B, l: xb, col: 'var(--b)' }] };
+    hot.push(...hotPats(L, m, gen, 'ft'));
+  }
+  // los 8 que más destacan; sus tarjetas salen primero, en ese orden, y llevan la etiqueta «Destacada»
+  hot.sort((x, y) => y.pc - x.pc || y.lift - x.lift || y.n - x.n).splice(8);
+  const HOTK = {}; hot.forEach((o, i) => { HOTK[o.m.k] ??= i + 1; });
+  const shown = k => (S.show.includes(k) || !!HOTK[k]) && !S.hid.includes(k);
   // dos pestañas: estadísticas de los equipos o sus jugadores
   const at = S.at === 'pl' ? 'pl' : 'st', pn = [5, 10, 0].includes(S.dn) ? S.dn : 10;
-  const atabs = `<div class="atabs" role="group" aria-label="Qué analizar">${[['st', ICON.bars, 'Estadísticas'], ['pl', ICON.shirt, 'Jugadores']].map(([v, ic, t]) => `<button type="button" data-at="${v}" aria-pressed="${at === v}">${ic}<span>${t}</span></button>`).join('')}</div>`;
+  const atabs = `<div class="atabs" role="group" aria-label="Qué analizar">${[['st', ICON.bars, 'Estadísticas', 'De los dos equipos'], ['pl', ICON.shirt, 'Jugadores', 'Sus patrones y fichas']].map(([v, ic, t, x]) => `<button type="button" data-at="${v}" aria-pressed="${at === v}">${ic}<span><b>${t}</b><small>${x}</small></span></button>`).join('')}</div>`;
   const phead = `${eyebrow(L)}
     <h1>${esc(A.n)} <span class="vs">vs</span> ${esc(B.n)}</h1>
     ${nextStrip(L)}
@@ -540,14 +616,11 @@ function vCompare(L) {
      ${(h && !la.length) ? `<p class="empty">${esc(A.n)} y ${esc(B.n)} no se han enfrentado ${multi ? 'en ninguna competición' : `en ${esc(L.short)}`} desde la temporada ${stxt(L, first)}.</p>` : drows}
      <p class="mut foot">Media por partido · ${esc(win)}${et ? '. En los partidos con prórroga solo cuentan los 90 minutos' : ''}</p></div>
   </div></section>
-  <section class="wrap sec">${results(L, A, B, la, lb, h, multi, first)}
-   <div><h2>Estadísticas</h2><p class="mut" style="margin:4px 0 10px">Elige qué estadísticas quieres ver. En cada una puedes cambiar los partidos (últimos 5, 10 o temporada) sin que cambien las demás.</p>
-   <div class="chips" role="group" aria-label="Estadísticas a mostrar">${MET.map(m => `<button type="button" class="chip" data-show="${m.k}" aria-pressed="${S.show.includes(m.k)}">${m.n}</button>`).join('')}</div></div>
-   <div class="grid sgrid">${MET.filter(m => S.show.includes(m.k)).map(m => {
-     // cada tarjeta puede mirar otros partidos (últimos 5, 10 o temporada) sin cambiar las demás
-     const n = [5, 10, 0].includes(S.cn['c' + m.k]) ? S.cn['c' + m.k] : S.n, [xa, xb] = lists(n);
-     return statCard(L, m, [{ T: A, l: xa, col: 'var(--a)' }, { T: B, l: xb, col: 'var(--b)' }], 'c', h, multi, { n, h });
-   }).join('') || '<p class="empty">Elige al menos una estadística.</p>'}</div>
+  <section class="wrap sec">${hotCard(L, hot, [{ T: A, col: 'var(--a)' }, { T: B, col: 'var(--b)' }])}${results(L, A, B, la, lb, h, multi, first)}
+   <div><h2>Estadísticas</h2><p class="mut" style="margin:4px 0 10px">Las destacadas de este partido (con punto verde) salen siempre las primeras. Con los botones eliges qué más quieres ver o quitas las que no te interesan; en cada una puedes cambiar los partidos (últimos 5, 10 o temporada) sin que cambien las demás.</p>
+   <div class="chips" role="group" aria-label="Estadísticas a mostrar">${MET.map(m => `<button type="button" class="chip${HOTK[m.k] ? ' hot' : ''}" data-show="${m.k}" aria-pressed="${shown(m.k)}"${HOTK[m.k] ? ` aria-description="Destacada en este partido"` : ''}>${m.n}</button>`).join('')}</div></div>
+   <div class="grid sgrid">${MET.filter(m => shown(m.k)).sort((x, y) => (HOTK[x.k] ?? 99) - (HOTK[y.k] ?? 99))
+     .map(m => statCard(L, m, CS[m.k].sides, 'c', h, multi, { n: CS[m.k].n, h, hot: !!HOTK[m.k] })).join('') || '<p class="empty">Elige al menos una estadística.</p>'}</div>
    <button type="button" class="more ato" data-at="pl">${ICON.shirt}Ver los jugadores de los dos equipos</button></section>`;
   $('#selA').value = ca; $('#selB').value = cb;
 }
@@ -1324,13 +1397,32 @@ D.addEventListener('click', e => {
   }
   if ('retry' in d) { for (const k in FAILED) delete FAILED[k]; if (idxErr) { location.reload(); return; } render(); return; }
   if (d.k) { S[d.k] = on && d.k in KDEF ? KDEF[d.k] : num(d.v); if (d.k === 'pn' || d.k === 'pp') S.plim = 30; if (d.k === 'n') S.cn = {}; go(); return; } // los partidos de arriba valen para todas las tarjetas
+  if (d.cu) { if (on || d.v === '0') delete S.cu[d.cu]; else S.cu[d.cu] = 1; if (S.open && d.cu === S.open.c + S.open.k) S.open = null; go(); keepCard(d.cu, `[data-cu="${d.cu}"][aria-pressed=true]`); return; }
   if (d.cn) { if (on) delete S.cn[d.cn]; else S.cn[d.cn] = +d.v; if (S.open && d.cn === S.open.c + S.open.k) S.open = null; go(); keepCard(d.cn, `[data-cn="${d.cn}"][aria-pressed=true]`); return; }
   if (d.per) { if (on) delete S.per[d.per]; else S.per[d.per] = d.v; if (S.open && d.per === S.open.c + S.open.k) S.open = null; go(); return; }
   if (d.o) { const [pk, x] = d.o.split('|'); S.cv[pk] = 'chart'; S.cl[pk] = isNaN(+x) ? x : +x; go(); keepCard(pk, `[data-cl="${pk}"][aria-pressed=true]`); return; }
   if (d.cv) { S.cv[d.cv] = on ? 'pct' : d.v; go(); keepCard(d.cv); return; }
   if (d.cl) { if (on) delete S.cl[d.cl]; else S.cl[d.cl] = isNaN(+d.v) ? d.v : +d.v; go(); return; }
   if ('closeOpen' in d) { S.open = null; go(); return; }
-  if (d.show) { const k = d.show; S.show = S.show.includes(k) ? S.show.filter(x => x !== k) : MET.map(m => m.k).filter(x => x === k || S.show.includes(x)); go(); return; }
+  if (d.hl) {
+    const [k, x, u] = d.hl.split('|'), pk = 'c' + k;
+    if (u === '1') S.cu[pk] = 1; else delete S.cu[pk];
+    delete S.per[pk]; delete S.cn[pk]; // la tarjeta, con los mismos partidos que el destacado
+    if (!S.show.includes(k)) S.show = MET.map(m => m.k).filter(z => z === k || S.show.includes(z));
+    S.hid = S.hid.filter(z => z !== k);
+    S.cv[pk] = 'chart'; S.cl[pk] = isNaN(+x) ? x : +x; S.open = null; go();
+    const c = $('#st-' + pk);
+    c?.scrollIntoView({ block: 'start', behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' });
+    c?.querySelector(`[data-cl="${pk}"][aria-pressed=true]`)?.focus({ preventScroll: true });
+    return;
+  }
+  // estadísticas a la vista: una destacada que se quita se recuerda en S.hid para que no vuelva a salir sola
+  if (d.show) {
+    const k = d.show;
+    if (on) { S.show = S.show.filter(x => x !== k); if (b.classList.contains('hot')) S.hid = [...S.hid.filter(x => x !== k), k]; }
+    else { S.show = MET.map(m => m.k).filter(x => x === k || S.show.includes(x)); S.hid = S.hid.filter(x => x !== k); }
+    go(); return;
+  }
   if (b.id === 'swap') { S.ab[S.lg] = [...S.ab[S.lg]].reverse(); S.open = null; go(); return; }
   if (d.ts) { S.ts = d.ts; go(); return; }
   if (d.ps) { S.ps = d.ps; S.plim = 30; go(); return; }

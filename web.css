@@ -432,10 +432,15 @@ dialog::backdrop{background:rgba(0,0,0,.55)}
 .stat .rows .tbl td.l{white-space:normal;min-width:9em}
 
 /* Analizar: pestañas Estadísticas / Jugadores y jugadores destacados */
-.atabs{display:flex;gap:4px;margin-top:16px;padding:4px;border-radius:10px;background:rgba(0,0,0,.24);width:max-content;max-width:100%}
-.atabs button{display:inline-flex;align-items:center;justify-content:center;gap:8px;min-height:40px;padding:0 20px;border:0;border-radius:7px;background:transparent;color:rgba(255,255,255,.88);font:600 15px Barlow,sans-serif;cursor:pointer}
-.atabs button:hover{background:rgba(255,255,255,.1)}
-.atabs button[aria-pressed=true]{background:#fff;color:#13241a}
+/* pestañas de Analizar: grandes y con contraste, para que se vean de un vistazo */
+.atabs{display:grid;grid-template-columns:1fr 1fr;gap:6px;margin-top:18px;padding:5px;border-radius:12px;background:rgba(0,0,0,.3);box-shadow:inset 0 0 0 1px rgba(255,255,255,.16);width:min(100%,560px)}
+.atabs button{display:flex;align-items:center;justify-content:center;gap:12px;min-height:56px;padding:6px 14px;border:1px solid rgba(255,255,255,.22);border-radius:9px;background:rgba(255,255,255,.07);color:#fff;cursor:pointer;text-align:left}
+.atabs button svg{width:24px;height:24px;flex:none}
+.atabs button b{display:block;font:700 19px/1.1 "Barlow Condensed",Barlow,sans-serif;letter-spacing:.01em}
+.atabs button small{display:block;font-size:12.5px;line-height:1.2;opacity:.78;margin-top:2px}
+.atabs button:hover{background:rgba(255,255,255,.15);border-color:rgba(255,255,255,.4)}
+.atabs button[aria-pressed=true]{background:var(--acc);border-color:var(--acc);color:#13241a;box-shadow:0 3px 12px rgba(0,0,0,.3)}
+.atabs button[aria-pressed=true] small{opacity:.85}
 .green p.atn{font-size:13px;opacity:.8;margin:8px 0 0}
 .ato{display:inline-flex;align-items:center;gap:8px;justify-self:start}
 .dcols{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,420px),1fr));gap:18px;margin-top:4px}
@@ -461,4 +466,26 @@ dialog::backdrop{background:rgba(0,0,0,.55)}
 .dst .ppanel{margin-top:10px}
 .pt.hot{border-color:color-mix(in oklab,var(--hi) 75%,var(--line))}
 .pn em{display:block;margin-top:3px;font-style:normal;font-size:11.5px;font-weight:600;line-height:1.2;color:var(--hi)}
-@media(max-width:600px){.atabs{width:100%}.atabs button{flex:1;padding:0 10px}}
+@media(max-width:600px){.atabs{width:100%}.atabs button{gap:8px;padding:6px 8px}.atabs button b{font-size:17px}.atabs button small{font-size:11.5px}}
+
+/* Analizar: lo más destacado */
+.hotc{border-color:color-mix(in oklab,var(--hi) 45%,var(--line))}
+.hl{list-style:none;margin:2px 0 0;padding:0;display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,340px),1fr));gap:8px}
+.hli{display:grid;grid-template-columns:auto 1fr auto;grid-template-rows:auto auto;align-items:center;gap:4px 10px;width:100%;padding:10px 12px;border:1px solid var(--line);border-radius:10px;background:var(--lo);color:inherit;font:inherit;text-align:left;cursor:pointer}
+.hli:hover{border-color:var(--hi)}
+.hlr{grid-row:1/3;display:grid;place-items:center;width:26px;height:26px;border-radius:50%;background:var(--hi);color:var(--hink);font:700 14px "Barlow Condensed",sans-serif}
+.hlt{display:grid;gap:3px}
+.hlt>b{font-size:14.5px;font-weight:600}
+.hlt>b small{font-weight:500;color:var(--mut)}
+.hlt>.tn{gap:4px;font-size:13px;color:var(--mut);flex-wrap:wrap}
+.hlp{text-align:right;display:grid;justify-items:end}
+.hlp b{font-size:22px;color:var(--hi)}
+.hlp small{font-size:11.5px;color:var(--mut);white-space:nowrap}
+.hlb{grid-column:2/4;height:5px;border-radius:3px;background:var(--sub);overflow:hidden}
+.hlb i{display:block;height:100%;border-radius:3px}
+.htag{display:inline-block;vertical-align:2px;margin-left:8px;padding:2px 7px;border-radius:5px;background:var(--hi);color:var(--hink);font:600 11.5px Barlow,sans-serif;letter-spacing:.02em}
+.stat.hot{border-color:color-mix(in oklab,var(--hi) 45%,var(--line))}
+.chip.hot::before{content:"";display:inline-block;width:7px;height:7px;border-radius:50%;background:var(--hi);margin-right:6px;vertical-align:1px}
+.stat p.snote{font-size:12.5px;margin:6px 0 0}
+.chip.hot[aria-pressed=true]::before{background:light-dark(var(--acc),var(--hi))}
+.chart line.ref,.chart line.ax{pointer-events:none}

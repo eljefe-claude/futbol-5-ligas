@@ -66,6 +66,11 @@ de apuestas.
 En los partidos con prórroga, las estadísticas y el resultado son los de los 90 minutos; la web
 indica el resultado tras la prórroga y los penaltis.
 
+Penaltis: el marcador de ESPN solo trae los que acaban en gol. Los fallados, parados o al palo salen
+del resumen de cada partido (`keyEvents`), que `update-data.cjs` lee una vez por partido (también
+para los partidos antiguos) y guarda como eventos `M`; el campo `pk` del partido indica que ya está
+revisado. La tanda de penaltis de las eliminatorias no cuenta.
+
 ## Qué incluye
 
 La página principal (`index.html`, diseño "Golmetría") tiene estas secciones:
@@ -76,14 +81,23 @@ La página principal (`index.html`, diseño "Golmetría") tiene estas secciones:
   sus enfrentamientos directos; casa y fuera o "A en casa · B fuera"; **solo esta competición o todas
   las competiciones** (en las copas, por defecto todas). Medias de goles, córners, tiros a puerta,
   amarillas y faltas; resultados (V/E/D, marca primero, ambos marcan, portería a cero, gana al
-  descanso); 14 estadísticas en recuadros (tres por fila en ordenador y tableta) con partido completo,
+  descanso); 16 estadísticas en recuadros (tres por fila en ordenador y tableta) con partido completo,
   1ª parte y 2ª parte, cada una con una pestaña arriba a la derecha para verla como **Porcentajes**
-  (tabla "Más de X") o como **Gráfica** partido a partido (con el escudo del rival bajo cada barra), y
+  (tabla "Más de X" o, con el selector **Más de / Menos de**, "Menos de X") o como **Gráfica** partido a partido (con el escudo del rival bajo cada barra), y
   con su propio selector de **últimos 5, últimos 10 o temporada**, que cambia solo ese recuadro (el
   selector de arriba vuelve a poner todos igual). Al pulsar un porcentaje se abre su gráfica; en la
   gráfica se elige la línea (+0,5, +1,5…) y se ve su porcentaje. **Córners ganados** dice en cuántos
   partidos tuvo cada equipo más córners que su rival, los mismos o menos (también por partes); su
-  gráfica enseña la diferencia de córners de cada partido, hacia arriba o hacia abajo. En la pestaña **Jugadores**, primero los
+  gráfica enseña la diferencia de córners de cada partido, hacia arriba o hacia abajo. **Goles de
+  penalti** cuenta los penaltis que marca cada equipo y **Penaltis en el partido**, los pitados a
+  cualquiera de los dos, marcados o fallados.
+  Arriba de todo sale **Lo más destacado**: las 8 líneas ("más de X" o "menos de X") que más se
+  repiten en los partidos elegidos arriba (partido completo), de mayor a menor porcentaje. Cuenta una línea si se cumple en el
+  70% de los partidos o más y al menos 15 puntos más que lo normal en la competición (el porcentaje
+  de todos sus equipos esta temporada, que se ve debajo); en las estadísticas del partido (goles,
+  córners… de los dos) cuentan los partidos de los dos equipos juntos. Al pulsar una se abre su
+  gráfica (el recuadro se pone con esos mismos partidos). Sus recuadros salen siempre los primeros, con la etiqueta «Destacada» (y un punto verde
+  en su botón); con los botones se eligen los demás, o se quita una destacada. En la pestaña **Jugadores**, primero los
   **jugadores destacados** de cada equipo, con sus patrones a la vista: cada etiqueta es una línea
   que el jugador supera en 7 de cada 10 partidos o más (por ejemplo «Tiros +0,5 · 80%»); al pulsarla se
   abre su gráfica. Debajo, **todos los jugadores** de los dos equipos (ver «Jugadores»); los que
