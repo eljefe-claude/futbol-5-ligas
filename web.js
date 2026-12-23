@@ -1634,17 +1634,15 @@ function slipTotals(it) {
   if (!ok.length) return '';
   const row = (k, v, cls = '') => `<div class="str${cls}"><span>${k}</span><b class="num">${v}</b></div>`;
   if (S.bm === 'c') {
-    const tot = ok.reduce((a, x) => a * x.odd, 1), win = st * tot, pr = ok.every(x => x.p != null) ? ok.reduce((a, x) => a * x.p, 1) : null;
+    const tot = ok.reduce((a, x) => a * x.odd, 1), win = st * tot;
     const dup = Object.values(ok.reduce((a, x) => { const k = x.b.lg + x.b.h + x.b.a; a[k] = (a[k] ?? 0) + 1; return a; }, {})).some(n => n > 1);
     return `${row('Cuota total', f2(tot), ' big')}${row('Si aciertas todas', eur(win))}${row('Beneficio', eur(win - st))}
-      ${pr == null ? '' : row('Probabilidad de acertarla (aprox.)', pr < .01 ? 'menos del 1%' : pTxt(pr))}
-      ${dup ? '<p class="swarn">Hay varias apuestas del mismo partido: dependen unas de otras (por ejemplo, más goles suele ir con más tiros), así que la cuota y la probabilidad de la combinada son menos fiables, y algunas casas no dejan juntarlas.</p>' : ''}`;
+      ${dup ? '<p class="swarn">Hay varias apuestas del mismo partido: dependen unas de otras (por ejemplo, más goles suele ir con más tiros), así que la cuota de la combinada es menos fiable, y algunas casas no dejan juntarlas.</p>' : ''}`;
   }
   const tot = st * ok.length, all = ok.reduce((a, x) => a + st * x.odd, 0), rets = ok.map(x => st * x.odd).sort((a, b) => a - b);
   let k = 0, sum = 0; while (k < rets.length && sum < tot - 1e-9) sum += rets[k++];
-  const exp = ok.every(x => x.p != null) ? ok.reduce((a, x) => a + x.p, 0) : null;
   return `${row('Total apostado', eur(tot))}${row('Si aciertas todas', eur(all), ' big')}${row('Beneficio si aciertas todas', eur(all - tot))}
-    ${row('Para no perder dinero', `acertar ${k} de ${ok.length}`)}<p class="mut snote">En el peor caso, si las que aciertas son las de cuota más baja.${exp == null ? '' : ` Con las probabilidades calculadas, lo esperable es acertar unas ${f1(exp)} de ${ok.length}.`}</p>`;
+    ${row('Para no perder dinero', `acertar ${k} de ${ok.length}`)}<p class="mut snote">En el peor caso, si las que aciertas son las de cuota más baja.</p>`;
 }
 function slipCard() {
   const it = slipItems(), n = S.slip.length;

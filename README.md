@@ -147,7 +147,7 @@ La página principal (`index.html`, diseño "Golmetría") tiene estas secciones:
     de jugadores ya jugados, cada uno con los datos de antes del partido: acierta más que contar en
     cuántos partidos lo hizo, y las probabilidades salen como luego pasan.
   - **Boleto.** **Combinada** (hay que acertarlas todas: las cuotas se multiplican; enseña la cuota
-    total, lo que se cobra, el beneficio y la probabilidad aproximada de acertarla, y avisa si hay
+    total, lo que se cobra y el beneficio, y avisa si hay
     varias apuestas del mismo partido) o **Múltiple** (cada apuesta por separado con el mismo importe:
     total apostado, lo que se cobra si se aciertan todas y cuántas hay que acertar para no perder
     dinero). En cada apuesta se puede escribir la cuota real de la casa: entonces se usa esa y, si paga
