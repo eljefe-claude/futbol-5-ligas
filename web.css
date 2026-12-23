@@ -622,3 +622,33 @@ section.home p.hsub{margin:8px 0 0;color:var(--mut);font-size:16px}
 .qseg>span{font-size:12.5px;font-weight:600;color:var(--mut)}
 .qseg .seg button{min-width:2.7em}
 .bper{margin:0}.bper .qseg>span{min-width:4.6em}.bper .snote{margin:0}
+/* Generador de apuestas (NBA) */
+.gact{display:flex;flex-wrap:wrap;gap:6px}.gact .more{margin:0}
+.gl{list-style:none;margin:12px 0 0;padding:0;display:grid;gap:8px}
+.gl li{display:grid;grid-template-columns:2.1em minmax(0,1fr) 128px;gap:10px;align-items:center;padding:10px 12px;border:1px solid var(--line);border-radius:12px;background:var(--lo)}
+.gl .gn{font-size:22px;color:var(--mut);text-align:center}
+.gl .gt{display:grid;gap:3px}
+.gl .gt b{font-size:15px;font-weight:600;line-height:1.25}
+.gl .gt small{color:var(--mut);font-size:12.5px;display:flex;flex-wrap:wrap;align-items:center;gap:4px}
+.gl .gh{display:flex;flex-wrap:wrap;gap:4px 10px;font-size:12.5px;color:var(--mut)}
+.gl .gh em{font-style:normal;font-weight:700;color:var(--hi)}
+.gl .bo{min-height:44px}
+@media(max-width:560px){
+ .gl li{grid-template-columns:1.6em minmax(0,1fr);padding:10px}
+ .gl .bo{grid-column:2}
+ .gl .gn{font-size:19px}
+}
+.gctl{display:flex;flex-wrap:wrap;gap:10px 18px;margin:14px 0 16px}
+.gopt{display:flex;flex-direction:column;gap:5px}
+.gopt.wide{flex-basis:100%}
+.gopt>span{font-size:12.5px;font-weight:600;opacity:.85}
+.gopt .seg button{display:inline-flex;align-items:center;gap:6px}
+.gopt .seg button small{font-size:11px;opacity:.7;font-weight:500}
+.ggames{gap:6px}
+.gchip{display:inline-flex;align-items:center;gap:5px;padding:0 8px}
+.gchip small{font-size:11px;color:var(--mut);margin-left:2px}
+.ggames .chip[aria-pressed=true]{background:var(--acc);border-color:var(--acc);color:#13241a}
+.ggames .chip[aria-pressed=true] small{color:#13241a;opacity:.8}
+.gtab{border-collapse:collapse;margin:4px 0 6px;font-size:13.5px}
+.gtab th,.gtab td{padding:5px 14px 5px 0;text-align:left;border-bottom:1px solid var(--line)}
+.gtab th{font-weight:600;color:var(--mut);font-size:12.5px}

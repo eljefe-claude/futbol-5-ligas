@@ -164,7 +164,7 @@ const PCOLS = [['pj', 'PJ'], ['min', 'Min'], ['pts', 'Pts'], ['reb', 'Reb'], ['a
 const KEY = 'golmetria-nba-v1';
 const S = { ab: null, t: null, cn: {}, cv: {}, cl: {}, cu: {}, per: {}, n: 10, venue: 'all', show: ['pt', 'pf', 'pa', 'mg', 'rf', 'af', 'tf', 'ff'], hid: [],
   tn: 10, tv: 'all', tm: 'pt', ts: 'pts', pn: 0, pt: '', pp: '', ps: 'pts', plim: 30, pl: null, dk: 'pts', dx: null, dn: 10, dv: 'pct', sqt: 0, xp: null, at: 'st', cj: null,
-  slip: [], bm: 'c', bs: 10, bn: 10, bv: 'all', bt: 'main', bpm: 'pts', bpx: false, bp: 'h1' };
+  slip: [], bm: 'c', bs: 10, bn: 10, bv: 'all', bt: 'main', bpm: 'pts', bpx: false, bp: 'h1', bx: 'm', gds: [], gg: [], gn: 10, gp: 90, gw: 10, gt: 'all' };
 try { const o = JSON.parse(localStorage.getItem(KEY) || '{}'); if (o && typeof o === 'object') Object.assign(S, o); } catch (e) { /* sin localStorage */ }
 for (const k of ['cn', 'cv', 'cl', 'cu', 'per']) if (!S[k] || typeof S[k] !== 'object' || Array.isArray(S[k])) S[k] = {};
 for (const k in S.per) if (S.per[k] === 'q') S.per[k] = 'q1';
@@ -182,6 +182,14 @@ if (!['c', 'm'].includes(S.bm)) S.bm = 'c';
 if (![5, 10, 0].includes(S.bn)) S.bn = 10;
 if (!['all', 'split'].includes(S.bv)) S.bv = 'all';
 S.bpx = S.bpx === true;
+if (!['m', 'g'].includes(S.bx)) S.bx = 'm';
+if (![3, 5, 10, 15, 20].includes(S.gn)) S.gn = 10;
+if (![70, 75, 80, 85, 90].includes(S.gp)) S.gp = 90;
+if (![5, 10, 0].includes(S.gw)) S.gw = 10;
+if (!Array.isArray(S.gds)) S.gds = [];
+if (!Array.isArray(S.gg)) S.gg = [];
+delete S.gd; delete S.gk;
+if (!['all', 'p', 't'].includes(S.gt)) S.gt = 'all';
 // al abrir la web (o una pestaña nueva) Analizar empieza en el próximo partido
 try { if (!sessionStorage.getItem(KEY)) { S.ab = null; sessionStorage.setItem(KEY, '1'); } } catch (e) { /* sin sessionStorage */ }
 function defPair() {
@@ -1254,7 +1262,149 @@ function slipCard() {
     <div id="stot" class="stot" aria-live="polite">${slipTotals(it)}</div>
     <p class="mut snote">Si escribes la cuota de tu casa, se usa esa; si no, la aproximada (la gris).</p></aside>`;
 }
+/* ---------- Generador: apuestas sueltas con mucha probabilidad, de los días y partidos que se elijan ---------- */
+// Para cada jugador (puntos, rebotes, asistencias, triples y P+R+A) y cada mercado de equipo se parte de la línea más
+// alta que se superó en al menos el porcentaje elegido de sus partidos (los 5 o 10 últimos, o la temporada) y se baja
+// de 1 en 1 hasta la primera a la que el cálculo también da ese porcentaje. Si ya pasa del 96% (GMAX: cuota de 1,01,
+// que las casas casi nunca ofrecen) se descarta. De las que cumplen, salen las más cercanas al porcentaje elegido (las de
+// cuota más alta). No suma probabilidades: cada apuesta va por separado.
+// Probado con 38 días ya jugados de esta temporada, cada uno solo con los datos de antes, sacando 10 apuestas al día
+// (Todo): con un mínimo del 70% acertaron un 77-81% (según 5, 10 o la temporada; cuota media 1,34), 75%: 80-82% (1,25),
+// 80%: 85-87% (1,18), 85%: 89-90% (1,11), 90%: 94-96% (1,04). Las más seguras de cada día, en cambio, daban siempre
+// un 87-95% con cuota 1,01-1,07, eligiera el porcentaje que eligiera.
+const GMAX = .96, GPL = [['pts', 9.5], ['reb', 3.5], ['ast', 2.5], ['tp', .5], ['pra', 14.5]];
+const GTM = [['p', 'pt', 'pA', 'pB', 'puntos'], ['tp', 'tT', 'tA', 'tB', 'triples'], ['reb', 'rT', null, null, 'rebotes'], ['ast', 'aT', null, null, 'asistencias']];
+const GPCT = [70, 75, 80, 85, 90], GWIN = [[5, 'Últimos 5'], [10, 'Últimos 10'], [0, 'Temporada']];
+const modeTabs = bx => `<div class="atabs" role="group" aria-label="Apuestas">${[['m', ICON.ticket, 'Por partido', 'Las cuotas de un partido'], ['g', ICON.pct, 'Generador', 'Apuestas sueltas por porcentaje']].map(([v, ic, t, x]) =>
+  `<button type="button" data-k="bx" data-v="${v}" aria-pressed="${bx === v}">${ic}<span><b>${t}</b><small>${x}</small></span></button>`).join('')}</div>`;
+// días con partidos por jugar (día de allí: la jornada del miércoles se juega aquí de madrugada)
+function slates() {
+  const now = Date.now(), by = new Map();
+  for (const f of L.cal) if (f.st === 'pre' && f.dt.getTime() > now) { const k = usDay(f.dt); if (!by.has(k)) by.set(k, []); by.get(k).push(f); }
+  const today = usDay(new Date());
+  return [...by.entries()].sort((a, b) => a[0] - b[0]).slice(0, 7).map(([k, fx]) => {
+    const d = new Date((k + .5) * 864e5), wd = d.toLocaleDateString('es-ES', { weekday: 'long', day: 'numeric', month: 'long' });
+    return { k: String(k), fx, wd, lab: k === today ? 'Hoy' : k === today + 1 ? 'Mañana' : cap(d.toLocaleDateString('es-ES', { weekday: 'short', day: 'numeric' }).replace('.', '')) };
+  });
+}
+// de la línea top hacia abajo, la primera a la que el cálculo da pm o más (y no más de GMAX)
+const lineDown = (top, min, pm, pOf) => { for (let x = top; x >= min; x--) { const p = pOf(x); if (p == null) return null; if (p < pm) continue; return p <= GMAX ? { x, p } : null; } return null; };
+// o: { pct: lo mínimo (0,9 = 90%) en sus partidos y en el cálculo, win: 5, 10 o 0 (la temporada) }
+function genCands(fx, o) {
+  const out = [], pm = o.pm ?? o.pct, need = n => Math.ceil(o.pct * n - 1e-9), enough = l => l.length >= (o.win || 10);
+  for (const f of fx) {
+    const c = betCtx(f.h, f.a, true); if (!c) continue;
+    // jugadores: los que jugaron el último partido de su equipo (si no, puede que estén lesionados) y 20 minutos o más
+    for (const [side, t] of [['A', f.h], ['B', f.a]]) {
+      const lastId = pick(t, 1, 'all')[0]?.m.id;
+      for (const q of betPlayers(t)) {
+        const l = o.win ? q.ap.slice(0, o.win) : q.ap;
+        if (!enough(l) || q.ap[0].x.m.id !== lastId || avg(q.ap.slice(0, 10).map(a => a.l[2])) < 20) continue;
+        for (const [st, mn] of GPL) {
+          const vs = l.map(a => PV[st](a.l)).sort((a, b) => b - a), m = pmk(`p.${st}.${side}.${q.pid}`);
+          const r = lineDown(vs[need(l.length) - 1] - .5, mn, pm, x => betP(c, m, 'o' + x)); if (!r) continue;
+          out.push({ f, m, o: 'o' + r.x, p: r.p, who: q.pid, hit: [[t, l.filter(a => PV[st](a.l) > r.x).length, l.length]], lab: `${pinfo(q.pid).name} (${TT(t).ab}): más de ${f1(r.x)} ${PBMK[st].w}` });
+        }
+      }
+    }
+    // equipos
+    const la = pick(f.h, o.win, 'all'), lb = pick(f.a, o.win, 'all');
+    if (!enough(la) || !enough(lb)) continue;
+    const vals = (l, g) => l.map(g).filter(z => z != null);
+    const top = (l, g) => { const v = vals(l, g).sort((a, b) => b - a); return v.length >= Math.min(l.length, 5) ? v[need(v.length) - 1] : null; };
+    const tryLines = (mk, lists, g, lab) => {
+      const ks = lists.map(([, l]) => top(l, g)); if (ks.some(v => v == null)) return;
+      const r = lineDown(Math.min(...ks) - .5, .5, pm, x => betP(c, BMK[mk], 'o' + x)); if (!r) return;
+      out.push({ f, m: BMK[mk], o: 'o' + r.x, p: r.p, who: f.id + mk, hit: lists.map(([t, l]) => { const v = vals(l, g); return [t, v.filter(z => z > r.x).length, v.length]; }), lab: lab(r.x) });
+    };
+    const H = TT(f.h), A = TT(f.a);
+    for (const [st, kt, ka, kb, w] of GTM) {
+      tryLines(kt, [[f.h, la], [f.a, lb]], x => add(x.F[st], x.A[st]), x => `Más de ${f1(x)} ${w} en el partido`);
+      if (ka) tryLines(ka, [[f.h, la]], x => x.F[st], x => `${H.n}: más de ${f1(x)} ${w}`);
+      if (kb) tryLines(kb, [[f.a, lb]], x => x.F[st], x => `${A.n}: más de ${f1(x)} ${w}`);
+    }
+    // ganador: el que ganó al menos ese porcentaje de sus partidos
+    for (const [ov, t, l, Tm] of [['1', f.h, la, H], ['2', f.a, lb, A]]) {
+      const w = l.filter(x => x.res === 'V').length; if (w < need(l.length)) continue;
+      const p = betP(c, BMK.ml, ov); if (p != null && p >= pm && p <= GMAX) out.push({ f, m: BMK.ml, o: ov, p, who: f.id + 'ml', hit: [[t, w, l.length]], lab: `Gana ${Tm.n}` });
+    }
+  }
+  return out;
+}
+// n apuestas, las más cercanas al porcentaje elegido, repartidas entre los partidos: una por jugador o mercado y, mientras
+// se pueda, pocas por partido. En la lista, las más seguras arriba.
+function genPick(cands, n, type) {
+  const l = cands.filter(z => type === 'all' || (type === 'p') === !!z.m.isP).sort((a, b) => a.p - b.p);
+  const games = new Set(l.map(z => z.f.id)).size, capG = Math.max(2, Math.ceil(n / Math.max(1, games)));
+  const out = [], used = new Set(), perG = {};
+  for (const lim of [capG, 99]) for (const z of l) {
+    if (out.length >= n) break;
+    if (used.has(z.who) || (perG[z.f.id] ?? 0) >= lim) continue;
+    out.push(z); used.add(z.who); perG[z.f.id] = (perG[z.f.id] ?? 0) + 1;
+  }
+  return out.sort((a, b) => b.p - a.p);
+}
+const genKey = z => [z.f.h, z.f.a, z.m.k, z.o].join('|');
+const genHit = z => z.hit.length > 1 ? z.hit.map(([t, k, n]) => `${TT(t).ab} ${k}/${n}`).join(' · ') : `${z.hit[0][1]} de ${z.hit[0][2]}`;
+// días y partidos elegidos (sin ninguno: el primer día y todos sus partidos)
+function genSel() {
+  const sl = slates(), ks = new Set(S.gds.map(String));
+  let days = sl.filter(x => ks.has(x.k)); if (!days.length) days = sl.slice(0, 1);
+  const fx = days.flatMap(x => x.fx).sort((a, b) => a.dt - b.dt), gs = new Set(S.gg.map(String)), ch = fx.filter(f => gs.has(String(f.id)));
+  return { sl, days, fx, games: ch.length ? ch : fx, some: ch.length > 0, gs };
+}
+const yJoin = a => a.length > 1 ? a.slice(0, -1).join(', ') + ' y ' + a.at(-1) : a[0] ?? '';
+let GEN = [];
+function vGen() {
+  const G = genSel(), dsel = new Set(G.days.map(x => x.k)), multi = G.days.length > 1;
+  const opt = (t, inner, cls = '') => `<div class="gopt${cls}"><span>${t}</span>${inner}</div>`;
+  const ctr = `<div class="gctl">
+    ${G.sl.length ? opt('Días', `<div class="seg" role="group" aria-label="Días (puedes elegir varios)">${G.sl.map(x => `<button type="button" data-gday="${x.k}" aria-pressed="${dsel.has(x.k)}" aria-label="${esc(`${x.lab === 'Hoy' || x.lab === 'Mañana' ? x.lab + ', ' : ''}${x.wd}: ${plural(x.fx.length, 'partido')}`)}">${esc(x.lab)}<small>${x.fx.length}</small></button>`).join('')}</div>`) : ''}
+    ${G.fx.length ? opt('Partidos', `<div class="chips ggames" role="group" aria-label="Partidos (puedes elegir varios)"><button type="button" class="chip" data-gga aria-pressed="${!G.some}">Todos</button>${G.fx.map(f => {
+      const H = TT(f.h), A = TT(f.a);
+      return `<button type="button" class="chip gchip" data-gg="${f.id}" aria-pressed="${G.gs.has(String(f.id))}" aria-label="${esc(`${H.n} - ${A.n}, ${fdt(f.dt)}`)}">${badge(H, 16)}<span>${esc(H.ab)} - ${esc(A.ab)}</span>${badge(A, 16)}<small>${multi ? esc(dsh(f.dt)) + ', ' : ''}${hhmm(f.dt)}</small></button>`;
+    }).join('')}</div>`, ' wide') : ''}
+    ${opt('Apuestas', seg('gn', [3, 5, 10, 15, 20].map(v => [v, String(v)]), S.gn, 'Cuántas apuestas'))}
+    ${opt('Mínimo en cada una', seg('gp', GPCT.map(v => [v, v + '%']), S.gp, 'Porcentaje mínimo de cada apuesta'))}
+    ${opt('Mirando sus', seg('gw', GWIN, S.gw, 'Partidos que se miran'))}
+    ${opt('Tipo', seg('gt', [['all', 'Todo'], ['p', 'Jugadores'], ['t', 'Equipos']], S.gt, 'Tipo de apuesta'))}</div>`;
+  const wTxt = S.gw ? `sus ${S.gw} últimos partidos` : 'sus partidos de esta temporada';
+  let list;
+  if (!G.fx.length) { GEN = []; list = '<p class="empty">No hay partidos por jugar en los próximos días.</p>'; }
+  else {
+    GEN = genPick(genCands(G.games, { pct: S.gp / 100, win: S.gw }), S.gn, S.gt);
+    const inSlip = new Set(S.slip.map(slipKey)), gm = G.games, t0 = gm[0].dt, t1 = gm.at(-1).dt, same = t0.toDateString() === t1.toDateString();
+    const dTxt = G.some ? plural(gm.length, 'partido elegido', 'partidos elegidos') : yJoin(G.days.map(x => x.lab === 'Hoy' || x.lab === 'Mañana' ? x.lab.toLowerCase() : x.wd));
+    const head = `<div class="hd"><div><h2>${GEN.length ? plural(GEN.length, 'apuesta') : 'Sin apuestas'} · ${esc(dTxt)}</h2>
+      <p class="mut">${plural(gm.length, 'partido')}, ${+t0 === +t1 ? `a las ${hhmm(t0)}` : same ? `de las ${hhmm(t0)} a las ${hhmm(t1)}` : `del ${dsh(t0)}, ${hhmm(t0)}, al ${dsh(t1)}, ${hhmm(t1)}`} (hora de aquí). Al menos un ${S.gp}% en ${wTxt} y en el cálculo.</p></div>
+      ${GEN.length ? `<div class="gact"><button type="button" class="more sm" data-gcopy>Copiar la lista</button><button type="button" class="more sm" data-gall>Añadir todas al boleto</button></div>` : ''}</div>`;
+    const tips = [S.gp > 70 ? 'un porcentaje más bajo' : '', G.some || G.days.length < G.sl.length ? 'más partidos o días' : '', S.gt !== 'all' ? '«Todo»' : '', S.gw !== 10 ? '«Últimos 10»' : ''].filter(Boolean);
+    list = head + (GEN.length ? `<ol class="gl">${GEN.map((z, i) => {
+      const key = genKey(z), H = TT(z.f.h), A = TT(z.f.a);
+      return `<li><span class="gn num">${i + 1}</span><div class="gt"><b>${esc(z.lab)}</b>
+        <small><span class="tn">${badge(H, 16)}${esc(H.ab)} - ${esc(A.ab)}${badge(A, 16)}</span> · ${esc(fdt(z.f.dt))}</small>
+        <span class="gh"><em>${esc(genHit(z))}</em><span>Cálculo: ${pTxt(z.p)}</span></span></div>
+        <button type="button" class="bo" data-bet="${esc(key)}" aria-pressed="${inSlip.has(key)}" aria-label="${esc(`${z.lab}, ${H.n} - ${A.n}. Cuota aproximada ${f2(casa(z.p))}. ${inSlip.has(key) ? 'Quitar del' : 'Añadir al'} boleto`)}"><span>${inSlip.has(key) ? 'En el boleto' : 'Añadir'}</span><b class="num">${f2(casa(z.p))}</b></button></li>`;
+    }).join('')}</ol>${GEN.length < S.gn ? `<p class="mut snote">Solo hay ${plural(GEN.length, 'apuesta')} que lleguen al ${S.gp}%${tips.length ? `. Para que salgan más, prueba con ${yJoin(tips).replace(/ y ([^y]*)$/, ' o $1')}` : ''}.</p>` : ''}`
+      : `<p class="empty">Ninguna apuesta llega al ${S.gp}% en ${wTxt} y en el cálculo${tips.length ? `. Prueba con ${yJoin(tips).replace(/ y ([^y]*)$/, ' o $1')}` : ''}.</p>`);
+  }
+  const n = S.slip.length, it = n ? slipItems() : [], tot = it.filter(x => x.odd != null);
+  app.innerHTML = `<section class="green"><div class="wrap">${eyebrow()}<h1>Generador de apuestas</h1>${modeTabs('g')}
+    <p class="atn">Elige uno o varios días (y, si quieres, partidos concretos), cuántas apuestas quieres, el porcentaje mínimo de cada una y qué partidos de cada jugador o equipo se miran. Cada apuesta va por separado: con ellas haces la combinada que quieras en tu casa de apuestas.</p>
+    ${ctr}</div></section>
+  <section class="wrap sec"><div class="bgrid"><div class="bmain"><article class="card gcard">${list}</article>
+    <details class="card bhow"><summary>¿Cómo se eligen y cuánto aciertan?</summary><p>Para cada jugador (puntos, rebotes, asistencias, triples y puntos + rebotes + asistencias) y cada equipo (sus puntos y sus triples; los puntos, rebotes, asistencias y triples del partido; y quién gana) se busca la línea más alta que se superó en al menos el porcentaje elegido de sus partidos: los 5 o los 10 últimos, o toda la temporada. Luego se baja de 1 en 1 hasta que nuestro cálculo (en los jugadores, sus minutos, lo que hace por minuto y el rival; en los equipos, lo que hacen y lo que conceden) también da ese porcentaje o más. Las que pasan del 96% se quitan: pagan 1,01 y las casas casi nunca las ofrecen.</p>
+    <p>De todas las que cumplen, salen las más cercanas al porcentaje elegido, que son las que más pagan: como mucho una por jugador y repartidas entre los partidos. En la lista, arriba las más seguras.</p>
+    <p><b>Lo hemos probado</b> con 38 días de esta temporada ya jugados, como si fuera la víspera de cada uno (solo con los datos de antes), sacando 10 apuestas cada día:</p>
+    <table class="gtab"><thead><tr><th>Mínimo elegido</th><th>Acertaron</th><th>Cuota media</th></tr></thead><tbody>
+    <tr><td>70%</td><td>77-81%</td><td>1,34</td></tr><tr><td>75%</td><td>80-82%</td><td>1,25</td></tr><tr><td>80%</td><td>85-87%</td><td>1,18</td></tr><tr><td>85%</td><td>89-90%</td><td>1,11</td></tr><tr><td>90%</td><td>94-96%</td><td>1,04</td></tr></tbody></table>
+    <p class="mut snote">Según se miren los 5 o 10 últimos partidos o la temporada. Las de jugadores aciertan algo más que las de equipos.</p>
+    <p><b>Antes de apostar:</b> solo salen jugadores que jugaron el último partido de su equipo y que juegan 20 minutos o más, pero no sabemos si están lesionados o descansan ese día: mira las bajas. En la prueba, cerca de un 8% de las apuestas de jugadores se quedaron sin jugar (en las casas, normalmente se anulan). Si tu casa no tiene la línea exacta, elige la más parecida por debajo (por ejemplo, «10 o más» en vez de «más de 11,5»): es más segura.</p></details>
+  </div>${slipCard()}</div></section>
+  ${n ? `<div class="sbar"><button type="button" data-sgo>${ICON.ticket}<span>Boleto · ${plural(n, 'apuesta')}</span><b>${tot.length ? (S.bm === 'c' ? 'Cuota ' + f2(tot.reduce((a, x) => a * x.odd, 1)) : eur(tot.reduce((a, x) => a + stake() * x.odd, 0))) : ''}</b></button></div>` : ''}`;
+}
 function vBets() {
+  if (S.bx === 'g') { vGen(); return; }
   const [ca, cb] = S.ab, A = TT(ca), B = TT(cb), cF = betCtx(ca, cb, true), c = betCtx(ca, cb), tab = BT.some(t => t[0] === S.bt) ? S.bt : 'main';
   const inSlip = new Set(S.slip.map(slipKey)), few = Math.min(c.la.length, c.lb.length), e = expect(cF);
   // cada botón: la cuota (fija) y el porcentaje de veces que pasó en los partidos elegidos arriba
@@ -1278,7 +1428,7 @@ function vBets() {
   const win = S.bn ? `sus últimos ${S.bn} partidos` : 'sus partidos de esta temporada';
   const n = S.slip.length, it = n ? slipItems() : [], tot = it.filter(x => x.odd != null);
   const exp = e ? `<p class="atn">Lo esperado: <b>${esc(A.ab)} ${Math.round(e.eh)} - ${Math.round(e.ea)} ${esc(B.ab)}</b>${e.nx ? ` · ${esc(fdt(e.nx.dt))}` : ''}${e.bh || e.ba ? ` · ${[e.bh ? A.n : '', e.ba ? B.n : ''].filter(Boolean).map(esc).join(' y ')} ${e.bh && e.ba ? 'juegan' : 'juega'} dos días seguidos` : ''}.</p>` : '';
-  app.innerHTML = `<section class="green"><div class="wrap">${pickHead('apostar')}
+  app.innerHTML = `<section class="green"><div class="wrap">${pickHead('apostar')}${modeTabs('m')}
     <div class="ctrls">${seg('bn', [[5, 'Últimos 5'], [10, 'Últimos 10'], [0, 'Temporada']], S.bn, 'Partidos con los que se calcula el porcentaje', 'k')}
      ${seg('bv', [['all', 'Casa y fuera'], ['split', `${esc(A.ab)} en casa · ${esc(B.ab)} fuera`]], S.bv, 'Campo', 'k')}</div>
     ${exp}<p class="atn">Cada botón tiene la <b>cuota aproximada</b>, que es fija (se calcula siempre igual, con la fuerza de cada equipo, y no cambia con estos botones), y al lado el <b>porcentaje</b> de partidos en que se dio en ${win}${S.bv === 'split' ? ` (${esc(A.ab)} en casa y ${esc(B.ab)} fuera)` : ''}, la media de los dos equipos. Las cuotas son una estimación, no las de una casa de apuestas.</p>
@@ -1348,7 +1498,7 @@ function paintTheme() {
 paintTheme();
 const num = v => /^-?\d+$/.test(v) ? +v : v;
 // pulsar otra vez un botón marcado lo desmarca: se vuelve a la opción de partida (KDEF)
-const KDEF = { n: 10, venue: 'all', tn: 10, tv: 'all', pn: 0, pp: '', bn: 10, bv: 'all', bt: 'main', bm: 'c', bpm: 'pts', bp: 'h1' };
+const KDEF = { n: 10, venue: 'all', tn: 10, tv: 'all', pn: 0, pp: '', bn: 10, bv: 'all', bt: 'main', bm: 'c', bpm: 'pts', bp: 'h1', bx: 'm', gn: 10, gp: 90, gw: 10, gt: 'all' };
 D.addEventListener('click', e => {
   const b = e.target.closest('button'); if (!b) return;
   const d = b.dataset, on = b.getAttribute('aria-pressed') === 'true';
@@ -1432,6 +1582,24 @@ D.addEventListener('click', e => {
     go(); return;
   }
   if (d.srm) { S.slip = S.slip.filter(x => slipKey(x) !== d.srm); go(); return; }
+  // generador: días (varios), partidos concretos (varios; ninguno = todos)
+  if (d.gday) { const ks = genSel().days.map(x => x.k); S.gds = on ? ks.filter(k => k !== d.gday) : [...ks, d.gday]; go(); return; }
+  if (d.gg) { S.gg = on ? S.gg.filter(k => k !== d.gg) : [...S.gg, d.gg]; go(); return; }
+  if ('gga' in d) { S.gg = []; go(); return; }
+  if ('gall' in d) {
+    for (const z of GEN) {
+      const g = grpOf(z.m, z.o);
+      S.slip = S.slip.filter(x => !(x.h === z.f.h && x.a === z.f.a && mkOf(x.m) && grpOf(mkOf(x.m), x.o) === g));
+      if (S.slip.length < 40) S.slip.push({ h: z.f.h, a: z.f.a, m: z.m.k, o: z.o });
+    }
+    go(); return;
+  }
+  if ('gcopy' in d) {
+    const txt = GEN.map((z, i) => `${i + 1}. ${TT(z.f.h).n} - ${TT(z.f.a).n} (${fdt(z.f.dt)}): ${z.lab} · ${genHit(z)} · cuota aprox. ${f2(casa(z.p))}`).join('\n');
+    const done = ok => { b.textContent = ok ? 'Copiada' : 'No se ha podido copiar'; setTimeout(() => { b.textContent = 'Copiar la lista'; }, 2000); };
+    (navigator.clipboard?.writeText(txt) ?? Promise.reject()).then(() => done(true), () => done(false));
+    return;
+  }
   if ('bpx' in d) { S.bpx = !S.bpx; go(); return; }
   if ('sclear' in d) { S.slip = []; go(); return; }
   if ('sgo' in d) { const t = $('#boleto'); t?.scrollIntoView({ block: 'start', behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' }); t?.querySelector('input,button')?.focus({ preventScroll: true }); return; }
