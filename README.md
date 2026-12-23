@@ -104,6 +104,35 @@ La página principal (`index.html`, diseño "Golmetría") tiene estas secciones:
   abre su gráfica. Debajo, **todos los jugadores** de los dos equipos (ver «Jugadores»); los que
   tienen un patrón llevan el borde verde y su mejor línea. Arriba, los próximos partidos de la
   competición: al pulsar uno se analizan sus dos equipos.
+- **Apuestas** (`#apuestas`): una **cuota aproximada** para cada apuesta de un partido y un **boleto**
+  donde se juntan apuestas de partidos y competiciones distintos. Arriba se elige el partido (los
+  próximos de la competición o los dos equipos a mano), con cuántos partidos se calcula (últimos 5,
+  10 o temporada), casa y fuera o "A en casa · B fuera", y solo esta competición o todas. Mercados,
+  en cuatro pestañas: resultado (1X2), doble oportunidad, ambos marcan, goles del partido, de cada
+  equipo y de la 1ª parte; córners del partido, de cada equipo, de la 1ª parte y quién saca más;
+  amarillas del partido, de cada equipo y de la 1ª parte; faltas, tiros a puerta y si hay penalti.
+  Cada botón enseña la cuota aproximada y la probabilidad; al pulsarlo se añade al boleto y al
+  pulsarlo otra vez se quita (en un mismo partido solo cabe una opción de cada mercado y línea).
+  - **Cómo se calcula.** El resultado y los goles salen de los goles que se esperan de cada equipo
+    y de la probabilidad de cada marcador (distribución de Poisson). Los goles esperados son en tres
+    cuartas partes la **fuerza de cada equipo** en la competición durante el último año, teniendo en
+    cuenta contra quién jugó (los partidos más recientes pesan más; a un recién ascendido se le supone
+    de entrada algo más flojo), y en una cuarta parte su racha en los partidos elegidos arriba. En las
+    copas nacionales, si los dos equipos juegan la misma liga, su fuerza se mide en esa liga; en las
+    supercopas no hay ventaja de campo. Córners, tarjetas, faltas, tiros y penaltis se cuentan en los
+    partidos elegidos (lo que hace un equipo y lo que concede el otro, a partes iguales), suavizado con
+    lo normal en la competición para que pocos partidos no den cuotas extremas. La **cuota justa** es
+    1 entre la probabilidad; la **cuota aproximada** que se enseña le quita un 6%, el margen típico de
+    una casa. Comparadas con las cuotas de DraftKings (las que da ESPN) en 105 partidos, la
+    probabilidad del resultado se queda a unos 4 puntos de media y la de más/menos de 2,5 goles, a
+    unos 4 también.
+  - **Boleto.** **Combinada** (hay que acertarlas todas: las cuotas se multiplican; enseña la cuota
+    total, lo que se cobra, el beneficio y la probabilidad aproximada de acertarla, y avisa si hay
+    varias apuestas del mismo partido) o **Múltiple** (cada apuesta por separado con el mismo importe:
+    total apostado, lo que se cobra si se aciertan todas y cuántas hay que acertar para no perder
+    dinero). En cada apuesta se puede escribir la cuota real de la casa: entonces se usa esa y, si paga
+    más que la justa, se marca que tiene valor. El boleto se guarda en el navegador; en el móvil, una
+    barra abajo lleva al boleto.
 - **Directo** (`#directo`, botón rojo de arriba): los partidos de cada día de todas las competiciones,
   de las de un país o de una sola (se elige en la fila de países y competiciones), con marcador y
   minuto. Se cambia de día con las flechas, la tira de días o el **calendario**, que enseña el mes
