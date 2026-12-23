@@ -116,7 +116,7 @@ La página principal (`index.html`, diseño "Golmetría") tiene estas secciones:
   más probabilidad de los que han jugado alguno de sus 5 últimos partidos (sin porteros); «Ver todos
   los jugadores» enseña los demás con 3 partidos o más.
   Cada botón enseña la **cuota aproximada**, que es fija (no cambia con los botones de arriba), y
-  debajo **cuántas veces pasó** («pasó 70%») en los partidos elegidos arriba (últimos 5, 10 o
+  al lado el **porcentaje** de partidos en que se dio (por ejemplo «70%») en los partidos elegidos arriba (últimos 5, 10 o
   temporada; casa y fuera o "A en casa · B fuera"; esta competición o todas), la media de los dos
   equipos. Al pulsarlo se añade al boleto y al pulsarlo otra vez se quita (en un mismo partido solo
   cabe una opción de cada mercado y línea).
@@ -138,7 +138,7 @@ La página principal (`index.html`, diseño "Golmetría") tiene estas secciones:
     una casa. Comparadas con las cuotas de DraftKings (las que da ESPN) en 105 partidos, la
     probabilidad del resultado se queda a unos 4 puntos de media y la de más/menos de 2,5 goles, a
     unos 4 también.
-  - **Jugadores.** Su «pasó» es lo que hizo en sus últimos partidos jugados elegidos arriba. La cuota,
+  - **Jugadores.** Su porcentaje es lo que hizo en sus últimos partidos jugados elegidos arriba. La cuota,
     por minuto jugado: lo que hace en sus últimos 15 partidos jugados esta temporada,
     suavizado con lo normal en su posición; la probabilidad es la media de las de sus 6 últimos
     partidos, cada una con los minutos que jugó (unos días juega 90 y otros 20), y en goles,
