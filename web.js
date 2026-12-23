@@ -1708,7 +1708,18 @@ function vBets(L) {
 /* ---------- Render y eventos ---------- */
 const VIEWS = { analizar: vCompare, apuestas: vBets, clasificacion: vTable, calendario: vCal, equipo: vTeam, jugadores: vPlayers, directo: vLive };
 if (location.hash === '#comparar') history.replaceState(null, '', '#analizar'); // nombre antiguo
-const view = () => { const h = location.hash.slice(1); return !VIEWS[h] ? 'analizar' : h === 'clasificacion' && COMP[S.lg]?.type === 'cup' ? 'calendario' : h; };
+// sin ruta (al abrir la web) o #inicio: la pantalla para elegir deporte
+const view = () => { const h = location.hash.slice(1); return !h || h === 'inicio' ? 'inicio' : !VIEWS[h] ? 'analizar' : h === 'clasificacion' && COMP[S.lg]?.type === 'cup' ? 'calendario' : h; };
+const SPORT_I = {
+  fb: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linejoin="round" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="10"/><path d="M12 7.3l4.3 3.1-1.6 5H9.3l-1.6-5z" fill="currentColor"/><path d="M12 7.3V2.2M16.3 10.4l4.9-1.6M14.7 15.4l3 4.1M9.3 15.4l-3 4.1M7.7 10.4 2.8 8.8"/></svg>',
+  bk: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="10"/><path d="M12 2v20M2 12h20M5.1 4.8c3.4 2.8 3.4 11.6 0 14.4M18.9 4.8c-3.4 2.8-3.4 11.6 0 14.4"/></svg>',
+};
+function vHome() {
+  const n = IDX?.comps.length;
+  app.innerHTML = `<section class="home"><div class="wrap"><h1>¿Qué quieres analizar?</h1><p class="hsub">Elige un deporte</p>
+    <div class="sports"><a class="sport fb" href="#analizar">${SPORT_I.fb}<b>Fútbol</b><span>LaLiga, Premier League, Champions League${n > 3 ? ` y ${n - 3} competiciones más` : ' y muchas más'}</span></a>
+    <a class="sport bk" href="nba.html">${SPORT_I.bk}<b>Baloncesto</b><span>NBA: equipos, jugadores, directo y apuestas</span></a></div></div></section>`;
+}
 const sig = el => {
   if (!el || el === D.body || !app.contains(el)) return null;
   if (el.id) return '#' + el.id;
@@ -1731,8 +1742,10 @@ function render() {
   const y = KEEPY ?? scrollY; KEEPY = null; PATC = {};
   const f = sig(D.activeElement);
   hideTip(); ro.disconnect(); PEND = [];
-  renderSel();
   const v = view();
+  D.body.classList.toggle('home', v === 'inicio');
+  if (v === 'inicio') { vHome(); return; }
+  renderSel();
   $$('#views a[href^="#"], .live').forEach(a => a.setAttribute('aria-current', a.getAttribute('href') === '#' + v ? 'page' : 'false'));
   const ct = $('#views a[href="#clasificacion"]'); if (ct) ct.hidden = COMP[S.lg]?.type === 'cup'; // las copas no tienen clasificación
   if (!IDX) { app.innerHTML = idxErr ? errBox(idxErr) : loadingBox(); KEEPY = y; return; }

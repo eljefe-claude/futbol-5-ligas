@@ -4,6 +4,8 @@ on:
   schedule:
     # todos los días a las 05:10 UTC (06:10 en España en invierno)
     - cron: '10 5 * * *'
+    # y otra vez a las 08:40 UTC, cuando ya han acabado los partidos de la NBA de la noche
+    - cron: '40 8 * * *'
   workflow_dispatch:
 
 permissions:
@@ -27,6 +29,11 @@ jobs:
       - name: Descargar datos de ESPN
         # incremental: solo baja los partidos que aún no están en data/
         run: node update-data.cjs
+
+      - name: Descargar datos de la NBA
+        # incremental, como el de fútbol; si falla, los datos de fútbol se guardan igual
+        continue-on-error: true
+        run: node update-nba.cjs
 
       - name: Guardar cambios
         run: |

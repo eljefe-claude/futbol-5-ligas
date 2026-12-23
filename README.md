@@ -1,7 +1,13 @@
-# Golmetría · estadísticas de fútbol
+# Golmetría · estadísticas de fútbol y baloncesto
 
-Web estática (HTML + CSS + JS, sin dependencias ni build) con estadísticas de fútbol para analizar
-partidos: goles, córners, tarjetas, faltas, tiros a puerta, resultados y jugadores.
+Web estática (HTML + CSS + JS, sin dependencias ni build) con estadísticas para analizar
+partidos. Al abrirla se elige deporte:
+
+- **Fútbol** (`index.html#analizar`): goles, córners, tarjetas, faltas, tiros a puerta, resultados y jugadores.
+- **Baloncesto** (`nba.html`): la NBA, con puntos (partido, 1ª mitad y 1er cuarto), rebotes, asistencias,
+  triples, tiros libres, robos, tapones, pérdidas y faltas, y los jugadores (puntos, rebotes, asistencias,
+  triples, robos, tapones, tiros libres). Las mismas secciones que la de fútbol: Analizar, Apuestas,
+  Clasificación (por conferencias), Calendario (por semanas), Equipos, Jugadores y Directo.
 
 Los datos salen de la API pública de **ESPN** (`site.api.espn.com`, `site.web.api.espn.com`
 y `sports.core.api.espn.com`). No hace falta clave ni registro.
@@ -214,9 +220,11 @@ lo dice y cuenta solo los partidos que lo tienen.
 ## Estructura
 
 ```
-index.html       página principal (selector de país y competición, Analizar, Clasificación, Calendario,
-                 Equipos, Jugadores y Directo)
-web.css, web.js  estilos y lógica de la página principal (lee data/)
+index.html       portada (elegir deporte) y web de fútbol (selector de país y competición, Analizar,
+                 Apuestas, Clasificación, Calendario, Equipos, Jugadores y Directo)
+web.css, web.js  estilos (de las dos webs) y lógica de la de fútbol (lee data/)
+nba.html, nba.js web de baloncesto (NBA); lee data/nba.json y data/nba-players.json
+update-nba.cjs   descarga diaria de la NBA → data/nba.json y data/nba-players.json
 directo.html     redirige a la sección Directo
 update-data.cjs  descarga diaria de ESPN → data/
 data/            index.json (catálogo de competiciones y equipos), <competición>.json (partidos,
@@ -229,6 +237,9 @@ data/            index.json (catálogo de competiciones y equipos), <competició
 La tarea de GitHub Actions `.github/workflows/update-data.yml` ejecuta cada día
 `node update-data.cjs`, que actualiza `data/`. Es incremental: pide cada competición por año
 natural (una petición por año) y solo descarga los detalles de los partidos nuevos (unos segundos).
+Después ejecuta `node update-nba.cjs` (la NBA: esta temporada y la anterior, con las
+estadísticas de cada partido y de cada jugador; también incremental). Corre dos veces al día
+(05:10 y 08:40 UTC) para recoger los partidos de la NBA que acaban de madrugada.
 Se puede lanzar a mano desde la pestaña **Actions → Actualizar datos de ESPN → Run workflow**.
 
 ## Cómo usarla

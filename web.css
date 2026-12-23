@@ -574,3 +574,45 @@ dialog::backdrop{background:rgba(0,0,0,.55)}
 .bpb .bo{min-height:42px}
 .bpc p.snote{margin:8px 0 0;font-size:12.5px}
 [data-bpx]{justify-self:start}
+/* inicio: elegir deporte */
+body.home .selbar,body.home .views,body.home .live,body.home .sw{display:none}
+section.home{min-height:calc(100vh - 52px);display:grid;align-content:center;background:radial-gradient(120% 80% at 50% 0%,color-mix(in oklab,var(--pitch) 70%,var(--bg)) 0%,var(--bg) 70%)}
+section.home .wrap{padding-block:clamp(28px,6vw,72px);text-align:center}
+section.home h1{font-size:clamp(28px,4.4vw,44px)}
+section.home p.hsub{margin:8px 0 0;color:var(--mut);font-size:16px}
+.sports{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:clamp(14px,2.4vw,28px);max-width:900px;margin:clamp(22px,4vw,40px) auto 0}
+.sport{display:grid;justify-items:center;align-content:center;gap:10px;min-height:clamp(220px,34vw,330px);padding:24px 18px;border-radius:18px;color:#fff;text-decoration:none;position:relative;overflow:hidden;
+ box-shadow:0 10px 30px rgba(0,0,0,.28);transition:transform .15s ease,box-shadow .15s ease;border:1px solid rgba(255,255,255,.12)}
+.sport.fb{background:linear-gradient(160deg,#1f6a44 0%,#0f3a25 100%)}
+.sport.bk{background:linear-gradient(160deg,#d2642a 0%,#7a2c0f 100%)}
+.sport::after{content:"";position:absolute;inset:auto -20% -45% -20%;height:70%;border-radius:50%;border:2px solid rgba(255,255,255,.12)}
+.sport:hover{transform:translateY(-3px);box-shadow:0 16px 38px rgba(0,0,0,.36)}
+.sport:focus-visible{outline:4px solid var(--acc);outline-offset:3px}
+.sport svg{width:clamp(76px,11vw,112px);height:auto;filter:drop-shadow(0 4px 8px rgba(0,0,0,.3))}
+.sport b{font:700 clamp(30px,4.6vw,46px)/1 "Barlow Condensed",sans-serif;letter-spacing:.02em}
+.sport span{font-size:15px;opacity:.9;max-width:30ch}
+@media (max-width:560px){.sports{grid-template-columns:1fr}.sport{min-height:190px}}
+/* cambiar de deporte desde la cabecera */
+.sw{flex:none;color:#fff;text-decoration:none;font-weight:500;font-size:14px;min-height:32px;padding:0 10px;display:inline-flex;align-items:center;gap:6px;border-radius:6px;border:1px solid rgba(255,255,255,.3)}
+.sw:hover{background:rgba(255,255,255,.1)}
+.sw svg{width:17px;height:17px}
+@media (max-width:420px){.sw span{display:none}}
+/* baloncesto: tabla de cuartos en Directo, mejores jugadores y conferencias */
+.qtab{margin:4px 0 12px}
+.qtab td,.qtab th{text-align:center}
+.qtab td.l,.qtab th.l{text-align:left}
+.qtab td.tot{font-weight:700}
+.lpl{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
+.lpl table{width:100%}
+@media (max-width:700px){.lpl{grid-template-columns:1fr}}
+.cf2{display:grid;gap:18px}
+.bou.hc{grid-template-columns:1fr 1fr}
+/* NBA: los marcadores tienen tres cifras */
+.bk .lsc{white-space:nowrap}
+.bk .lm{grid-template-columns:6.4em minmax(0,1fr) 5.8em minmax(0,1fr) 14px}
+@media(max-width:620px){
+ .bk .lm{grid-template-columns:3.7em minmax(0,1fr) 4.6em minmax(0,1fr)}
+ .bk .lmw .lm{grid-template-columns:3em minmax(0,1fr) 4.2em minmax(0,1fr)}
+ .bk .lsc{font-size:16px}
+}
+.qtab{max-width:560px}
