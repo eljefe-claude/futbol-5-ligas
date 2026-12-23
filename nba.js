@@ -164,7 +164,7 @@ const PCOLS = [['pj', 'PJ'], ['min', 'Min'], ['pts', 'Pts'], ['reb', 'Reb'], ['a
 const KEY = 'golmetria-nba-v1';
 const S = { ab: null, t: null, cn: {}, cv: {}, cl: {}, cu: {}, per: {}, n: 10, venue: 'all', show: ['pt', 'pf', 'pa', 'mg', 'rf', 'af', 'tf', 'ff'], hid: [],
   tn: 10, tv: 'all', tm: 'pt', ts: 'pts', pn: 0, pt: '', pp: '', ps: 'pts', plim: 30, pl: null, dk: 'pts', dx: null, dn: 10, dv: 'pct', sqt: 0, xp: null, at: 'st', cj: null,
-  slip: [], bm: 'c', bs: 10, bn: 10, bv: 'all', bt: 'main', bpm: 'pts', bpx: false };
+  slip: [], bm: 'c', bs: 10, bn: 10, bv: 'all', bt: 'main', bpm: 'pts', bpx: false, bp: 'h1' };
 try { const o = JSON.parse(localStorage.getItem(KEY) || '{}'); if (o && typeof o === 'object') Object.assign(S, o); } catch (e) { /* sin localStorage */ }
 for (const k of ['cn', 'cv', 'cl', 'cu', 'per']) if (!S[k] || typeof S[k] !== 'object' || Array.isArray(S[k])) S[k] = {};
 for (const k in S.per) if (S.per[k] === 'q') S.per[k] = 'q1';
@@ -928,7 +928,12 @@ setInterval(() => {
 // Rebotes, asistencias, triples, robos y tapones: igual, la fuerza de cada equipo y la distribución de Poisson
 // (o la binomial negativa si varían más). Probado con unos 1.400 partidos: acierta más que contar los 10 últimos.
 const MARGIN = 1.06, HLP = 90, KP = 4, B2B = 1.5, OTC = .0456;
-const SIG = { m: 13.5, t: 18.5, team: 12, m1: 11.5, t1: 12.3, mq: 8.6, tq: 8.2 };
+const SIG = { m: 13.5, t: 18.5, team: 12 };
+// mitades y cuartos: desviación típica de la diferencia (m), del total (t) y de los puntos de un equipo (team),
+// medidas con 1.464 partidos y la fuerza de los equipos de antes de cada uno. La 2ª mitad cuenta la prórroga.
+const SIGP = { 1: { m: 11.45, t: 12.2, team: 8.4 }, 2: { m: 11, t: 13.8, team: 8.8 }, q1: { m: 8.57, t: 8.2, team: 5.93 },
+  q2: { m: 8.36, t: 8.4, team: 5.93 }, q3: { m: 8.41, t: 8.76, team: 6.07 }, q4: { m: 8.11, t: 8.71, team: 5.95 } };
+const sigOf = (per, k) => (SIGP[per] ?? SIG)[k];
 const Phi = x => { const t = 1 / (1 + .2316419 * Math.abs(x)), y = .3989423 * Math.exp(-x * x / 2) * t * (.3193815 + t * (-.3565638 + t * (1.781478 + t * (-1.821256 + t * 1.330274)))); return x > 0 ? 1 - y : y; };
 const LGC = [76.18009172947146, -86.50532032941677, 24.01409824083091, -1.231739572450155, .1208650973866179e-2, -.5395239384953e-5];
 const lgam = x => { let y = x, t = x + 5.5, q = 1.000000000190015; t -= (x + .5) * Math.log(t); for (const g of LGC) q += g / ++y; return -t + Math.log(2.5066282746310005 * q / x); };
@@ -952,9 +957,10 @@ function ratings() {
     for (const t in o) { o[t] = on[t] / (od[t] + KP); df[t] = dn[t] / (dd[t] + KP); }
     H = sum(rows.map(r => r.w * ((r.hp - r.ap) - (o[r.h] + df[r.a]) + (o[r.a] + df[r.h])))) / W / 2;
   }
-  // qué parte de los puntos del tiempo reglamentario llega en la 1ª mitad y en el 1er cuarto
-  const last = L.ms.slice(0, 600), reg = sum(last.map(m => sum(m.st.h.q.slice(0, 4)) + sum(m.st.a.q.slice(0, 4)))) || 1;
-  return L._rt = { mu, H, o, df, sh1: sum(last.map(m => m.st.h.p1 + m.st.a.p1)) / reg || .5, sq1: sum(last.map(m => m.st.h.pq + m.st.a.pq)) / reg || .25 };
+  // qué parte de los puntos del partido (con la prórroga) llega en cada mitad y en cada cuarto
+  const last = L.ms.slice(0, 600), tot = sum(last.map(m => m.st.h.p + m.st.a.p)) || 1, sh = {};
+  for (const p in PERI) sh[p] = sum(last.map(m => V(m.st.h, 'p', p) + V(m.st.a, 'p', p))) / tot;
+  return L._rt = { mu, H, o, df, sh };
 }
 // día de un partido según la hora de allí (para saber si un equipo juega dos días seguidos)
 const usDay = d => Math.floor(d.getTime() / 864e5 - .3);
@@ -965,7 +971,7 @@ function expect(c) {
   const R = ratings(); if (R.o[c.h] == null || R.o[c.a] == null) return c._e = null;
   const nx = nextOf(c.h, c.a), bh = !!nx && b2b(c.h, nx.dt), ba = !!nx && b2b(c.a, nx.dt);
   const eh = R.mu + R.H + R.o[c.h] + R.df[c.a] - (bh ? B2B : 0), ea = R.mu - R.H + R.o[c.a] + R.df[c.h] - (ba ? B2B : 0);
-  return c._e = { eh, ea, mg: eh - ea, tot: eh + ea, sh1: R.sh1, sq1: R.sq1, bh, ba, nx };
+  return c._e = { eh, ea, mg: eh - ea, tot: eh + ea, sh: R.sh, bh, ba, nx };
 }
 // rebotes, asistencias, triples…: fuerza de cada equipo (lo que hace y lo que concede) con Poisson o binomial negativa
 function sRatings(k) {
@@ -1002,7 +1008,10 @@ function sLam(c, k) {
 }
 // mercados. Las líneas se colocan alrededor de lo esperado, como hacen las casas: la del medio es la más pareja.
 // kind: ml ganador, hc hándicap, line más/menos de, yn sí/no, w3 ganador con empate posible (mitad y cuarto)
-const BT = [['main', 'Ganador y puntos'], ['half', '1ª mitad y 1er cuarto'], ['mas', 'Rebotes, asistencias y triples'], ['jug', 'Jugadores']];
+const BT = [['main', 'Ganador y puntos'], ['half', 'Mitades y cuartos'], ['mas', 'Rebotes, asistencias y triples'], ['jug', 'Jugadores']];
+// mitades y cuartos: [código, periodo, nombre, «de la» / «del», paso del hándicap, del total y de los puntos de cada equipo]
+const BPER = [['h1', '1', '1ª mitad', 'de la', 3, 4, 3], ['h2', '2', '2ª mitad', 'de la', 3, 4, 3], ['q1', 'q1', '1er cuarto', 'del', 2, 3, 2],
+  ['q2', 'q2', '2º cuarto', 'del', 2, 3, 2], ['q3', 'q3', '3er cuarto', 'del', 2, 3, 2], ['q4', 'q4', '4º cuarto', 'del', 2, 3, 2]];
 const BM = [
   { k: 'ml', t: 'main', n: 'Ganador (con prórroga)', kind: 'ml' },
   { k: 'hc', t: 'main', n: 'Hándicap (con prórroga)', kind: 'hc', step: 4 },
@@ -1010,11 +1019,15 @@ const BM = [
   { k: 'pA', t: 'main', n: 'Puntos de {A}', kind: 'line', st: 'p', who: 'A', step: 4 },
   { k: 'pB', t: 'main', n: 'Puntos de {B}', kind: 'line', st: 'p', who: 'B', step: 4 },
   { k: 'ot', t: 'main', n: '¿Habrá prórroga?', kind: 'yn' },
-  { k: 'h1w', t: 'half', n: 'Ganador de la 1ª mitad', kind: 'w3', per: '1' },
-  { k: 'h1hc', t: 'half', n: 'Hándicap de la 1ª mitad', kind: 'hc', per: '1', step: 3 },
-  { k: 'h1t', t: 'half', n: 'Puntos en la 1ª mitad', kind: 'line', st: 'p', per: '1', who: 'tot', step: 4 },
-  { k: 'q1w', t: 'half', n: 'Ganador del 1er cuarto', kind: 'w3', per: 'q1' },
-  { k: 'q1t', t: 'half', n: 'Puntos en el 1er cuarto', kind: 'line', st: 'p', per: 'q1', who: 'tot', step: 3 },
+  // ganador, hándicap, puntos del partido y de cada equipo en cada mitad y en cada cuarto (h1w, h1hc, h1t, h1A, h1B…)
+  ...BPER.flatMap(([pc, per, pn, de, shc, st, s1]) => {
+    const en = `en ${de === 'del' ? 'el' : 'la'} ${pn}`, ot = per === '2' ? ' (con prórroga)' : '';
+    return [{ k: pc + 'w', t: 'half', pc, n: `Ganador ${de} ${pn}${ot}`, kind: 'w3', per },
+      { k: pc + 'hc', t: 'half', pc, n: `Hándicap ${de} ${pn}${ot}`, kind: 'hc', per, step: shc },
+      { k: pc + 't', t: 'half', pc, n: `Puntos ${en}${ot}`, kind: 'line', st: 'p', per, who: 'tot', step: st },
+      { k: pc + 'A', t: 'half', pc, n: `Puntos de {A} ${en}${ot}`, kind: 'line', st: 'p', per, who: 'A', step: s1 },
+      { k: pc + 'B', t: 'half', pc, n: `Puntos de {B} ${en}${ot}`, kind: 'line', st: 'p', per, who: 'B', step: s1 }];
+  }),
   { k: 'rT', t: 'mas', n: 'Rebotes en el partido', kind: 'line', st: 'reb', who: 'tot', step: 4 },
   { k: 'aT', t: 'mas', n: 'Asistencias en el partido', kind: 'line', st: 'ast', who: 'tot', step: 3 },
   { k: 'tT', t: 'mas', n: 'Triples en el partido', kind: 'line', st: 'tp', who: 'tot', step: 3 },
@@ -1025,7 +1038,7 @@ const BM = [
 ];
 const BMK = Object.fromEntries(BM.map(m => [m.k, m]));
 const mName = (m, A, B) => m.n.replace('{A}', A.n).replace('{B}', B.n);
-const shareOf = (e, per) => per === '1' ? e.sh1 : per === 'q1' ? e.sq1 : 1;
+const shareOf = (e, per) => per && per !== 'ft' ? e.sh[per] ?? .25 : 1;
 // lo esperado de un mercado de líneas (puntos con la normal; el resto con la fuerza de cada equipo)
 function muOf(c, m) {
   if (m.st === 'p') { const e = expect(c); if (!e) return null; return (m.who === 'A' ? e.eh : m.who === 'B' ? e.ea : e.tot) * shareOf(e, m.per); }
@@ -1067,13 +1080,13 @@ function betP(c, m, o) {
     const e = expect(c); if (!e) return null;
     const sh = shareOf(e, m.per), mg = e.mg * sh;
     if (m.kind === 'ml') { const pa = Phi(e.mg / SIG.m); p = o === '1' ? pa : 1 - pa; }
-    else if (m.kind === 'hc') { const pa = Phi((mg + +o.slice(1)) / (m.per === '1' ? SIG.m1 : SIG.m)); p = o[0] === 'A' ? pa : 1 - pa; }
+    else if (m.kind === 'hc') { const pa = Phi((mg + +o.slice(1)) / sigOf(m.per, 'm')); p = o[0] === 'A' ? pa : 1 - pa; }
     else if (m.kind === 'yn') { const y = OTC * Math.exp(-e.mg * e.mg / (2 * SIG.m * SIG.m)); p = o === 'si' ? y : 1 - y; }
     else if (m.kind === 'w3') {
-      const s = m.per === '1' ? SIG.m1 : SIG.mq, pa = 1 - Phi((.5 - mg) / s), pb = Phi((-.5 - mg) / s);
+      const s = sigOf(m.per, 'm'), pa = 1 - Phi((.5 - mg) / s), pb = Phi((-.5 - mg) / s);
       p = o === '1' ? pa : o === '2' ? pb : 1 - pa - pb;
     } else {
-      const mu = muOf(c, m), s = m.who === 'tot' ? (m.per === '1' ? SIG.t1 : m.per === 'q1' ? SIG.tq : SIG.t) : SIG.team, ov = 1 - Phi((+o.slice(1) - mu) / s);
+      const mu = muOf(c, m), s = sigOf(m.per, m.who === 'tot' ? 't' : 'team'), ov = 1 - Phi((+o.slice(1) - mu) / s);
       p = o[0] === 'o' ? ov : 1 - ov;
     }
   }
@@ -1256,7 +1269,12 @@ function vBets() {
     else inner = `<div class="brow">${(m.kind === 'yn' ? ['si', 'no'] : m.kind === 'w3' ? ['1', 'X', '2'] : ['1', '2']).map(o => btn(m, o, optLab(m, o, A, B), optLab(m, o, A, B, 's'))).join('')}</div>`;
     return `<article class="card bmk"><h3>${esc(mName(m, A, B))}</h3>${inner || '<p class="empty">Sin datos.</p>'}</article>`;
   };
-  const cards = tab === 'jug' ? playersTab(cF, A, B, btn) : BM.filter(m => m.t === tab).map(card).join('');
+  const bp = BPER.some(x => x[0] === S.bp) ? S.bp : 'h1';
+  const pb = (v, t, lab) => `<button type="button" data-k="bp" data-v="${v}" aria-pressed="${bp === v}"${lab ? ` aria-label="${lab}"` : ''}>${t}</button>`;
+  const perPick = `<div class="pers bper"><div class="qseg"><span>Mitades</span><div class="seg" role="group" aria-label="Mitad">${pb('h1', '1ª mitad')}${pb('h2', '2ª mitad')}</div></div>
+    <div class="qseg"><span>Cuartos</span><div class="seg" role="group" aria-label="Cuarto">${['q1', 'q2', 'q3', 'q4'].map((v, i) => pb(v, `${i + 1}º`, PERN[v])).join('')}</div></div>
+    ${bp === 'h2' ? '<p class="mut snote">La 2ª mitad cuenta la prórroga, si la hubo (como en las casas de apuestas).</p>' : bp === 'q4' ? '<p class="mut snote">El 4º cuarto no cuenta la prórroga.</p>' : ''}</div>`;
+  const cards = tab === 'jug' ? playersTab(cF, A, B, btn) : BM.filter(m => m.t === tab && (tab !== 'half' || m.pc === bp)).map(card).join('');
   const win = S.bn ? `sus últimos ${S.bn} partidos` : 'sus partidos de esta temporada';
   const n = S.slip.length, it = n ? slipItems() : [], tot = it.filter(x => x.odd != null);
   const exp = e ? `<p class="atn">Lo esperado: <b>${esc(A.ab)} ${Math.round(e.eh)} - ${Math.round(e.ea)} ${esc(B.ab)}</b>${e.nx ? ` · ${esc(fdt(e.nx.dt))}` : ''}${e.bh || e.ba ? ` · ${[e.bh ? A.n : '', e.ba ? B.n : ''].filter(Boolean).map(esc).join(' y ')} ${e.bh && e.ba ? 'juegan' : 'juega'} dos días seguidos` : ''}.</p>` : '';
@@ -1268,10 +1286,12 @@ function vBets() {
   <section class="wrap sec"><div class="bgrid"><div class="bmain">
     ${few < 4 ? `<p class="swarn">${esc(c.la.length < c.lb.length ? A.n : B.n)} solo tiene ${plural(few, 'partido')} con estos filtros: los porcentajes salen de muy pocos partidos.</p>` : ''}
     <div class="seg btabs" role="group" aria-label="Mercados">${BT.map(([v, t]) => `<button type="button" data-k="bt" data-v="${v}" aria-pressed="${tab === v}">${t}</button>`).join('')}</div>
+    ${tab === 'half' ? perPick : ''}
     ${tab === 'jug' ? cards : `<div class="bgr">${cards}</div>`}
     <details class="card bhow"><summary>¿Cómo se calcula la cuota?</summary>
     <p>La cuota es fija: no depende de los botones de arriba. Esos botones solo cambian el porcentaje que sale al lado de cada cuota, que es en cuántos de los partidos elegidos se dio (la media de los dos equipos).</p>
     <p><b>Ganador y puntos.</b> Se calculan los puntos que se espera que haga cada equipo con su fuerza en ataque y en defensa (cuánto mete y cuánto encaja, teniendo en cuenta contra quién jugó, con los partidos recientes pesando más), la ventaja de jugar en casa y si juega dos días seguidos. De ahí sale la probabilidad de cada resultado, de cada hándicap y de cada total, también de la 1ª mitad y del 1er cuarto. Comparado con las cuotas de una casa de apuestas grande en 1.464 partidos, el hándicap se queda a unos 3 puntos del suyo y el total de puntos, a unos 4. Las líneas se colocan alrededor de lo esperado, como hacen las casas: la del medio es la más pareja.</p>
+    <p><b>Mitades y cuartos.</b> Los puntos que se esperan del partido se reparten entre las mitades y los cuartos como lo hacen en la NBA (cada cuarto, alrededor de un 25%), y de ahí sale la probabilidad de cada resultado, hándicap y total. Probado con 1.464 partidos ya jugados (con los datos de antes de cada uno): en todas las mitades y todos los cuartos acierta más que contar lo que pasó en los 10 últimos partidos de cada equipo. La 2ª mitad cuenta la prórroga y el 4º cuarto no, como en las casas de apuestas.</p>
     <p><b>Rebotes, asistencias, triples, robos y tapones.</b> Igual: cuántos hace cada equipo y cuántos concede, teniendo en cuenta contra quién jugó. Probado con unos 1.400 partidos ya jugados (con los datos de antes de cada uno): acierta más que contar en cuántos de los 10 últimos partidos pasó.</p>
     <p><b>Jugadores.</b> Se mira lo que hace cada jugador por minuto en sus últimos ${PWIN} partidos (suavizado con lo normal en su posición), con los minutos que suele jugar y con lo que concede el rival. Probado con unos 17.000 partidos de jugadores ya jugados: acierta más que contar en cuántos partidos lo hizo.</p>
     <p><b>Lo que no sabe:</b> si una estrella está lesionada o descansa ese día. Las casas sí lo tienen en cuenta, así que mira las bajas antes de apostar.</p>
@@ -1328,7 +1348,7 @@ function paintTheme() {
 paintTheme();
 const num = v => /^-?\d+$/.test(v) ? +v : v;
 // pulsar otra vez un botón marcado lo desmarca: se vuelve a la opción de partida (KDEF)
-const KDEF = { n: 10, venue: 'all', tn: 10, tv: 'all', pn: 0, pp: '', bn: 10, bv: 'all', bt: 'main', bm: 'c', bpm: 'pts' };
+const KDEF = { n: 10, venue: 'all', tn: 10, tv: 'all', pn: 0, pp: '', bn: 10, bv: 'all', bt: 'main', bm: 'c', bpm: 'pts', bp: 'h1' };
 D.addEventListener('click', e => {
   const b = e.target.closest('button'); if (!b) return;
   const d = b.dataset, on = b.getAttribute('aria-pressed') === 'true';
