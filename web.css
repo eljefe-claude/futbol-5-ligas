@@ -454,6 +454,8 @@ dialog::backdrop{background:rgba(0,0,0,.55)}
 .pats{display:flex;flex-wrap:wrap;gap:6px;margin-top:8px}
 .pat{display:inline-flex;align-items:baseline;gap:6px;min-height:32px;padding:5px 10px;border:0;border-radius:7px;background:color-mix(in oklab,var(--hi) 20%,var(--lo));color:var(--ink);font:500 13px Barlow,sans-serif;cursor:pointer}
 .pat:hover{background:color-mix(in oklab,var(--hi) 34%,var(--lo))}
+.pat[aria-pressed=true]{background:var(--hi);color:var(--hink)}
+.pat[aria-pressed=true] b,.pat[aria-pressed=true] small{color:inherit}
 .pat b{font:700 16px "Barlow Condensed",sans-serif;color:var(--hi)}
 .pat small{font-size:11.5px;color:var(--mut)}
 .dst .ppanel{margin-top:10px}

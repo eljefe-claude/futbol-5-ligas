@@ -651,7 +651,7 @@ function destCard(L, teams, n) {
     const rows = ps.map(({ p, q }) => {
       const on = p.id === open;
       return `<li class="dst${on ? ' on' : ''}"><button type="button" class="dpl" data-xp="d|${esc(p.id)}" aria-expanded="${on}">${pav(p.id, t, p.num, 'm')}<span><b>${esc(p.name)}</b><small>${esc([POS[p.pos], p.num ? 'Nº ' + p.num : '', plural(q.n, 'partido') + ' jugados'].filter(Boolean).join(' · '))}</small></span><span class="chev" aria-hidden="true"></span></button>
-      <div class="pats">${q.pats.map(z => `<button type="button" class="pat" data-xpk="d|${esc(p.id)}|${z.st.k}|${z.x}" aria-label="${esc(`${p.name}: más de ${f1(z.x)} en ${z.st.n.toLowerCase()} en ${z.k} de ${z.n} partidos. Ver gráfica`)}"><span>${esc(patTxt(z))}</span><b>${z.pc}%</b><small>${z.k}/${z.n}</small></button>`).join('')}</div>
+      <div class="pats">${q.pats.map(z => `<button type="button" class="pat" data-xpk="d|${esc(p.id)}|${z.st.k}|${z.x}" aria-pressed="${on && S.dv === 'chart' && S.dk === z.st.k && S.dx === z.x}" aria-label="${esc(`${p.name}: más de ${f1(z.x)} en ${z.st.n.toLowerCase()} en ${z.k} de ${z.n} partidos. Ver gráfica`)}"><span>${esc(patTxt(z))}</span><b>${z.pc}%</b><small>${z.k}/${z.n}</small></button>`).join('')}</div>
       ${on ? `<div class="ppanel" role="region" aria-label="${esc('Estadísticas de ' + p.name)}">${pBody(p.id, 'app', 'data-xclose')}</div>` : ''}</li>`;
     }).join('');
     return `<div class="dcol"><h3 class="tn">${badge(t, 24)}${esc(t.n)}</h3>${rows ? `<ol class="dlist">${rows}</ol>` : '<p class="empty">Ningún jugador supera una línea en 7 de cada 10 partidos.</p>'}</div>`;
@@ -1243,24 +1243,29 @@ function paintTheme() {
 paintTheme();
 const num = v => /^-?\d+$/.test(v) ? +v : v;
 const setComp = id => { CARRY = { to: id, t: S.t[S.lg] }; S.lg = id; S.lc[COMP[id].country] = id; S.open = null; S.pt = ''; S.plim = 30; };
+// Pulsar otra vez un botón que ya está marcado lo desmarca: se quita ese filtro o se vuelve a la opción
+// de partida (KDEF: la de los selectores generales).
+const KDEF = { n: 10, scope: 'all', venue: 'all', tn: 10, tv: 'all', pn: 0, pp: '' };
 D.addEventListener('click', e => {
   const b = e.target.closest('button'); if (!b) return;
-  const d = b.dataset;
+  const d = b.dataset, on = b.getAttribute('aria-pressed') === 'true';
   if (b.id === 'theme') { const t = D.documentElement.dataset.theme === 'light' ? 'dark' : 'light'; D.documentElement.dataset.theme = t; try { localStorage.setItem(THEME, t); } catch (er) { /* nada */ } paintTheme(); return; }
   if (dlg.contains(b)) {
     if ('dclose' in d) dlg.close();
-    else if (d.dk) { S.dk = d.dk; S.dx = null; save(); dlgRender(); }
-    else if (d.dx) { S.dx = +d.dx; S.dv = 'chart'; save(); dlgRender(); }
-    else if (d.dn) { S.dn = +d.dn; save(); dlgRender(); }
-    else if (d.dv) { S.dv = d.dv; save(); dlgRender(); }
+    else if (d.dk) { S.dk = on ? 'sot' : d.dk; S.dx = null; save(); dlgRender(); }
+    else if (d.dx) { S.dx = on ? null : +d.dx; S.dv = 'chart'; save(); dlgRender(); }
+    else if (d.dn) { S.dn = on ? 10 : +d.dn; save(); dlgRender(); }
+    else if (d.dv) { S.dv = on ? 'pct' : d.dv; save(); dlgRender(); }
     if (!dlg.contains(D.activeElement)) { const f = dlg.querySelector(`[data-${Object.keys(d)[0]}="${CSS.escape(Object.values(d)[0])}"]`); if (f) f.focus(); }
     return;
   }
   // plantilla: abrir y cerrar la ficha de un jugador, cambiar de equipo y elegir qué ver en la ficha
-  if (d.at) { S.at = d.at; go(); if (b.classList.contains('ato')) { const t = $('.atabs'); t?.scrollIntoView({ block: 'start' }); t?.querySelector('[data-at="pl"]')?.focus({ preventScroll: true }); } return; }
+  if (d.at) { S.at = on ? 'st' : d.at; go(); if (b.classList.contains('ato')) { const t = $('.atabs'); t?.scrollIntoView({ block: 'start' }); t?.querySelector('[data-at="pl"]')?.focus({ preventScroll: true }); } return; }
   // etiqueta de un patrón: abre la ficha en esa gráfica y, si queda por debajo de la pantalla, baja hasta ella
   if (d.xpk) {
-    const [c, id, k, x] = d.xpk.split('|'); S.xp = { c, id }; S.dk = k; S.dx = +x; S.dv = 'chart'; go();
+    const [c, id, k, x] = d.xpk.split('|');
+    if (on) { S.xp = null; go(); return; } // la misma etiqueta otra vez: se cierra la ficha
+    S.xp = { c, id }; S.dk = k; S.dx = +x; S.dv = 'chart'; go();
     const h = $(`[data-xp="${CSS.escape(c + '|' + id)}"]`)?.closest('.dst')?.querySelector('.pst');
     if (h && h.getBoundingClientRect().bottom > innerHeight - 220) h.scrollIntoView({ block: 'start', behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' });
     return;
@@ -1272,50 +1277,58 @@ D.addEventListener('click', e => {
     go(); if (!was) showPanel(b.dataset.xp); return;
   }
   if ('xclose' in d) { const o = S.xp; S.xp = null; go(); if (o) $(`[data-xp="${o.c}|${CSS.escape(o.id)}"]`)?.focus(); return; }
-  if (d.sqt) { S.sqt = +d.sqt; S.xp = null; go(); return; }
-  if (d.dk) { S.dk = d.dk; S.dx = null; go(); return; }
-  if (d.dx) { S.dx = +d.dx; S.dv = 'chart'; go(); return; }
-  if (d.dn) { S.dn = +d.dn; go(); return; }
-  if (d.dv) { S.dv = d.dv; go(); return; }
+  if (d.sqt) { S.sqt = on ? 0 : +d.sqt; S.xp = null; go(); return; }
+  if (d.dk) { S.dk = on ? 'sot' : d.dk; S.dx = null; go(); return; }
+  if (d.dx) { S.dx = on ? null : +d.dx; S.dv = 'chart'; go(); return; }
+  if (d.dn) { S.dn = on ? 10 : +d.dn; go(); return; }
+  if (d.dv) { S.dv = on ? 'pct' : d.dv; go(); return; }
   // Directo: día, competiciones, abrir un partido, periodo de sus estadísticas
-  if (d.lday) { const fromCal = !!b.closest('.lcal'); LV.day = d.lday; LV.x = null; if (fromCal) LV.cal = false; render(); if (fromCal) $('[data-lcal]')?.focus(); return; }
+  // el día marcado otra vez vuelve a hoy
+  if (d.lday) { const fromCal = !!b.closest('.lcal'); LV.day = on ? ymdL(new Date()) : d.lday; LV.x = null; if (fromCal) LV.cal = false; render(); if (fromCal) $('[data-lcal]')?.focus(); return; }
   if ('lcal' in d) { LV.cal = !LV.cal; LV.cm = LV.cal ? monthOf(LV.day ?? ymdL(new Date())) : null; render(); return; }
   if (d.lcm) { LV.cm = ymShift(LV.cm ?? monthOf(LV.day), +d.lcm); render(); return; }
   if (d.lx) { LV.x = LV.x === d.lx ? null : d.lx; render(); return; }
-  if (d.lp) { LV.p = d.v; render(); return; }
+  if (d.lp) { LV.p = on ? 'ft' : d.v; render(); return; }
   if (d.lretry) { delete LV.sum[d.lretry]; render(); return; }
   if ('lreload' in d) { for (const k in LV.err) delete LV.err[k]; render(); return; }
   if (d.lcmp) { const [lg, h, a] = d.lcmp.split('|'); if (S.lg !== lg) setComp(lg); S.ab[lg] = [h, a]; S.open = null; S.at = 'st'; save(); location.hash = 'analizar'; top0(); return; }
   // país (o "Todos") y competición; en Directo, el país o "Todos" enseñan todas sus competiciones a la vez
   if (d.co) {
+    // marcado otra vez: «Todos» vuelve al país de la competición; un país vuelve a «Todos»
+    if (on) {
+      if (view() === 'directo') { S.lrow = d.co === '*' ? 'co' : '*'; S.ds = 'all'; } else S.coAll = d.co !== '*';
+      go(); return;
+    }
     if (view() === 'directo') { S.lrow = d.co === '*' ? '*' : 'co'; S.ds = 'all'; }
     else if (d.co === '*') { if (!S.coAll) { S.coAll = true; const f = compsOrdered()[0]; if (f && f.id !== S.lg) setComp(f.id); } go(); return; }
     else S.coAll = false;
     if (d.co !== '*' && COMP[S.lg]?.country !== d.co) { const l = S.lc[d.co]; setComp(COMP[l]?.country === d.co ? l : compsOf(d.co)[0].id); }
     go(); return;
   }
-  if (d.lg === '*') { S.ds = 'all'; go(); return; }
-  if (d.lg) { const live = view() === 'directo'; if (S.lg !== d.lg) setComp(d.lg); else if (!live) return; if (live) S.ds = 'this'; go(); return; }
+  // Directo: «Todas» marcada otra vez deja solo la competición elegida; una competición marcada otra vez vuelve a «Todas».
+  // En las demás secciones siempre hay una competición elegida.
+  if (d.lg === '*') { S.ds = on ? 'this' : 'all'; go(); return; }
+  if (d.lg) { const live = view() === 'directo'; if (live && on) { S.ds = 'all'; go(); return; } if (S.lg !== d.lg) setComp(d.lg); else if (!live) return; if (live) S.ds = 'this'; go(); return; }
   if (d.go) { setComp(d.go); go(); top0(); return; }
-  if (d.nx) { S.ab[S.lg] = d.nx.split('|'); S.open = null; go(); return; }
+  if (d.nx) { S.ab[S.lg] = on && C[S.lg] ? defPair(C[S.lg]) : d.nx.split('|'); S.open = null; go(); return; }
   if (d.nxc) { S.ab[S.lg] = d.nxc.split('|'); S.open = null; save(); if (view() === 'analizar') render(); else location.hash = 'analizar'; top0(); return; }
-  if (d.cs) { S.cs[d.cs] = d.v; S.open = null; go(); return; }
-  if (d.rs) { S.rs[d.rs] = +d.v; go(); return; }
+  if (d.cs) { if (on) delete S.cs[d.cs]; else S.cs[d.cs] = d.v; S.open = null; go(); return; }
+  if (d.rs) { if (on) delete S.rs[d.rs]; else S.rs[d.rs] = +d.v; go(); return; }
   if (d.cj) {
     const G = CALG; if (!G || G.id !== S.lg) return;
     const i = G.keys.indexOf(S.cj[S.lg] ?? G.next), k = d.cj === '-1' ? G.keys[Math.max(0, (i < 0 ? G.keys.indexOf(G.next) : i) - 1)]
-      : d.cj === '+1' ? G.keys[Math.min(G.keys.length - 1, (i < 0 ? G.keys.indexOf(G.next) : i) + 1)] : d.cj;
+      : d.cj === '+1' ? G.keys[Math.min(G.keys.length - 1, (i < 0 ? G.keys.indexOf(G.next) : i) + 1)] : on ? G.next : d.cj;
     // la próxima jornada no se guarda: así, otro día se abre la que toque
     if (k === G.next) delete S.cj[S.lg]; else S.cj[S.lg] = k;
     go(); if (d.cj === '-1' || d.cj === '+1') $(`[data-cj="${d.cj}"]`)?.focus(); return;
   }
   if ('retry' in d) { for (const k in FAILED) delete FAILED[k]; if (idxErr) { location.reload(); return; } render(); return; }
-  if (d.k) { S[d.k] = num(d.v); if (d.k === 'pn' || d.k === 'pp') S.plim = 30; if (d.k === 'n') S.cn = {}; go(); return; } // los partidos de arriba valen para todas las tarjetas
-  if (d.cn) { S.cn[d.cn] = +d.v; if (S.open && d.cn === S.open.c + S.open.k) S.open = null; go(); keepCard(d.cn, `[data-cn="${d.cn}"][aria-pressed=true]`); return; }
-  if (d.per) { S.per[d.per] = d.v; if (S.open && d.per === S.open.c + S.open.k) S.open = null; go(); return; }
+  if (d.k) { S[d.k] = on && d.k in KDEF ? KDEF[d.k] : num(d.v); if (d.k === 'pn' || d.k === 'pp') S.plim = 30; if (d.k === 'n') S.cn = {}; go(); return; } // los partidos de arriba valen para todas las tarjetas
+  if (d.cn) { if (on) delete S.cn[d.cn]; else S.cn[d.cn] = +d.v; if (S.open && d.cn === S.open.c + S.open.k) S.open = null; go(); keepCard(d.cn, `[data-cn="${d.cn}"][aria-pressed=true]`); return; }
+  if (d.per) { if (on) delete S.per[d.per]; else S.per[d.per] = d.v; if (S.open && d.per === S.open.c + S.open.k) S.open = null; go(); return; }
   if (d.o) { const [pk, x] = d.o.split('|'); S.cv[pk] = 'chart'; S.cl[pk] = isNaN(+x) ? x : +x; go(); keepCard(pk, `[data-cl="${pk}"][aria-pressed=true]`); return; }
-  if (d.cv) { S.cv[d.cv] = d.v; go(); keepCard(d.cv); return; }
-  if (d.cl) { S.cl[d.cl] = isNaN(+d.v) ? d.v : +d.v; go(); return; }
+  if (d.cv) { S.cv[d.cv] = on ? 'pct' : d.v; go(); keepCard(d.cv); return; }
+  if (d.cl) { if (on) delete S.cl[d.cl]; else S.cl[d.cl] = isNaN(+d.v) ? d.v : +d.v; go(); return; }
   if ('closeOpen' in d) { S.open = null; go(); return; }
   if (d.show) { const k = d.show; S.show = S.show.includes(k) ? S.show.filter(x => x !== k) : MET.map(m => m.k).filter(x => x === k || S.show.includes(x)); go(); return; }
   if (b.id === 'swap') { S.ab[S.lg] = [...S.ab[S.lg]].reverse(); S.open = null; go(); return; }
