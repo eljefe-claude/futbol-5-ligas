@@ -115,22 +115,31 @@ La página principal (`index.html`, diseño "Golmetría") tiene estas secciones:
   tiros a puerta, tiros y faltas (1, 2 o 3 o más) y tarjeta amarilla. Salen los 10 de cada equipo con
   más probabilidad de los que han jugado alguno de sus 5 últimos partidos (sin porteros); «Ver todos
   los jugadores» enseña los demás con 3 partidos o más.
-  Cada botón enseña la cuota aproximada y la probabilidad; al pulsarlo se añade al boleto y al
-  pulsarlo otra vez se quita (en un mismo partido solo cabe una opción de cada mercado y línea).
+  Cada botón enseña la **cuota aproximada**, que es fija (no cambia con los botones de arriba), y
+  debajo **cuántas veces pasó** («pasó 70%») en los partidos elegidos arriba (últimos 5, 10 o
+  temporada; casa y fuera o "A en casa · B fuera"; esta competición o todas), la media de los dos
+  equipos. Al pulsarlo se añade al boleto y al pulsarlo otra vez se quita (en un mismo partido solo
+  cabe una opción de cada mercado y línea).
   - **Cómo se calcula.** El resultado y los goles salen de los goles que se esperan de cada equipo
     y de la probabilidad de cada marcador (distribución de Poisson). Los goles esperados son en tres
     cuartas partes la **fuerza de cada equipo** en la competición durante el último año, teniendo en
     cuenta contra quién jugó (los partidos más recientes pesan más; a un recién ascendido se le supone
-    de entrada algo más flojo), y en una cuarta parte su racha en los partidos elegidos arriba. En las
+    de entrada algo más flojo), y en una cuarta parte sus 10 últimos partidos. En las
     copas nacionales, si los dos equipos juegan la misma liga, su fuerza se mide en esa liga; en las
-    supercopas no hay ventaja de campo. Córners, tarjetas, faltas, tiros y penaltis se cuentan en los
-    partidos elegidos (lo que hace un equipo y lo que concede el otro, a partes iguales), suavizado con
-    lo normal en la competición para que pocos partidos no den cuotas extremas. La **cuota justa** es
+    supercopas no hay ventaja de campo. Córners (también los de la 1ª parte y quién saca más),
+    amarillas, faltas, tiros a puerta y penaltis se calculan igual: la fuerza de cada equipo en esa
+    estadística (lo que hace y lo que concede, teniendo en cuenta contra quién jugó, con los partidos
+    recientes pesando más) y la binomial negativa, que es como Poisson pero con la variación de un
+    partido a otro que tienen de verdad estos números. Probado con unos 10.800 partidos ya jugados de
+    8 ligas, cada uno con los datos de antes del partido: acierta más que contar en cuántos de los 10
+    últimos partidos pasó. Las cuotas se calculan siempre con los mismos datos (en las ligas, esa
+    liga; en las copas, todas las competiciones de los dos equipos), así que no cambian con los botones. La **cuota justa** es
     1 entre la probabilidad; la **cuota aproximada** que se enseña le quita un 6%, el margen típico de
     una casa. Comparadas con las cuotas de DraftKings (las que da ESPN) en 105 partidos, la
     probabilidad del resultado se queda a unos 4 puntos de media y la de más/menos de 2,5 goles, a
     unos 4 también.
-  - **Jugadores.** Por minuto jugado: lo que hace en sus últimos 15 partidos jugados esta temporada,
+  - **Jugadores.** Su «pasó» es lo que hizo en sus últimos partidos jugados elegidos arriba. La cuota,
+    por minuto jugado: lo que hace en sus últimos 15 partidos jugados esta temporada,
     suavizado con lo normal en su posición; la probabilidad es la media de las de sus 6 últimos
     partidos, cada una con los minutos que jugó (unos días juega 90 y otros 20), y en goles,
     asistencias y tiros se ajusta con lo que concede el rival. Se calcula suponiendo que juega (en las
