@@ -77,8 +77,9 @@ La página principal (`index.html`, diseño "Golmetría") tiene estas secciones:
 
 - **Analizar** (`#analizar`; la ruta antigua `#comparar` sigue valiendo): al abrir una competición salen
   los dos equipos de su **próximo partido**, con dos pestañas: **Estadísticas** y **Jugadores**.
-  En Estadísticas se comparan en sus últimos 5 o 10 partidos, en toda la temporada o en
-  sus enfrentamientos directos; casa y fuera o "A en casa · B fuera"; **solo esta competición o todas
+  En Estadísticas se comparan en sus últimos 5 o 10 partidos o en toda la temporada (la opción
+  «Entre ellos», solo sus enfrentamientos directos, está quitada por ahora: hay pocos partidos);
+  casa y fuera o "A en casa · B fuera"; **solo esta competición o todas
   las competiciones** (en las copas, por defecto todas). Medias de goles, córners, tiros a puerta,
   amarillas y faltas; resultados (V/E/D, marca primero, ambos marcan, portería a cero, gana al
   descanso); 16 estadísticas en recuadros (tres por fila en ordenador y tableta) con partido completo,

@@ -272,6 +272,10 @@ S.open = null; S.pl = null; S.xp = null;
 if (![5, 10, 0].includes(S.dn)) S.dn = 10;
 if (!['*', 'co'].includes(S.lrow)) S.lrow = '*';
 if (!['st', 'pl'].includes(S.at)) S.at = 'st';
+// «Entre ellos» (solo los enfrentamientos directos) está quitado por ahora: hay pocos partidos entre dos
+// equipos para sacar porcentajes. El código sigue (S.scope 'h2h'); para volver a ponerlo basta con
+// devolver su selector a Analizar y quitar esta línea.
+S.scope = 'all';
 if (!Array.isArray(S.hid)) S.hid = []; // estadísticas destacadas que se han quitado a mano
 // estadísticas nuevas: se enseñan una vez a quien ya tenía elegidas las suyas
 if (!Array.isArray(S.nw)) S.nw = [];
@@ -609,7 +613,6 @@ function vCompare(L) {
   }
   app.innerHTML = `<section class="green"><div class="wrap">${phead}
     <div class="ctrls">${seg('n', [[5, 'Últimos 5'], [10, 'Últimos 10'], [0, h ? 'Todos' : 'Temporada']], S.n, 'Partidos')}
-     ${seg('scope', [['all', 'Contra cualquiera'], ['h2h', 'Entre ellos']], S.scope, 'Rival')}
      ${seg('venue', [['all', 'Casa y fuera'], ['split', h ? `En casa de ${esc(A.ab)}` : `${esc(A.ab)} en casa · ${esc(B.ab)} fuera`]], S.venue, 'Campo')}
      ${segCs(L)}</div>
     <div class="card"><div class="dh">${sideH(A, la, 0)}${sideH(B, lb, 1)}</div>
