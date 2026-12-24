@@ -656,6 +656,7 @@ section.home p.hsub{margin:8px 0 0;color:var(--mut);font-size:16px}
 .gtab{border-collapse:collapse;margin:4px 0 6px;font-size:13.5px}
 .gtab th,.gtab td{padding:5px 14px 5px 0;text-align:left;border-bottom:1px solid var(--line)}
 .gtab th{font-weight:600;color:var(--mut);font-size:12.5px}
+.gapx{margin:10px 0 0;font-size:13.5px;line-height:1.4;color:var(--mut)}
 .gwarn{margin:10px 0 0;padding:8px 12px;border-radius:10px;border:1px solid color-mix(in srgb,#e0a100 45%,var(--line));background:color-mix(in srgb,#e0a100 12%,var(--card));font-size:13.5px;line-height:1.4}
 .gwarn.ok{border-color:color-mix(in srgb,var(--hi) 45%,var(--line));background:color-mix(in srgb,var(--hi) 12%,var(--card))}
 .gtab th small{font-weight:500}

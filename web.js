@@ -1910,6 +1910,7 @@ function vGen(L) {
     const head = `<div class="hd"><div><h2>${GEN.length ? plural(GEN.length, 'apuesta') : 'Sin apuestas'} · ${esc(dTxt)}</h2>
       <p class="mut">${plural(gm.length, 'partido')}${mL ? ` de ${yJoin(G.lgs.map(id => esc(C[id].short)))}` : ` de ${esc(C[G.lgs[0]].short)}`}, ${+t0 === +t1 ? `a las ${hhmm(t0)}` : same ? `de las ${hhmm(t0)} a las ${hhmm(t1)}` : `del ${dsh(t0)}, ${hhmm(t0)}, al ${dsh(t1)}, ${hhmm(t1)}`} (hora de aquí). Todas se dieron en al menos un ${S.gp}% de ${wTxt}, el mismo porcentaje que en «Por partido». Primero, las que más pagan.</p></div>
       ${GEN.length ? `<div class="gact"><button type="button" class="more sm" data-gcopy>Copiar la lista</button><button type="button" class="more sm" data-gall>Añadir todas al boleto</button>${S.gx.length ? '<button type="button" class="more sm" data-greset>Volver a la lista de antes de cambiar</button>' : ''}</div>` : ''}</div>
+      ${GEN.length ? '<p class="gapx">Las cuotas son una aproximación de lo que suelen pagar las casas de apuestas. En la tuya pueden ser algo distintas.</p>' : ''}
       ${(() => {
         const r = gbt(S.gc, S.gt, S.gp, S.bn, S.gou), r1 = S.gc ? null : gbt(1, S.gt, S.gp, S.bn, S.gou); if (r == null) return '';
         return `<p class="gwarn${S.gc ? ' ok' : ''}"><b>En la prueba</b> con ${GDAYS} días ya jugados, las que salían con estos ajustes${S.bv === 'split' ? ', pero con «Casa y fuera»,' : ''} acertaron <b>un ${r}%</b>.${r1 != null ? ` Con «Revisar con el cálculo», un ${r1}%.` : ''}</p>`;
