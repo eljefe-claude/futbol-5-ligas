@@ -1,7 +1,8 @@
 /* web.js — Golmetría.
    Arriba se elige país y, en el abanico, la competición. Secciones: Analizar, Clasificación (no en las copas),
    Calendario, Equipos, Jugadores y Directo (rutas #analizar, #clasificacion, #calendario, #equipo, #jugadores, #directo;
-   #comparar, el nombre antiguo de Analizar, sigue funcionando).
+   #comparar, el nombre antiguo de Analizar, sigue funcionando). Arriba a la derecha, el menú del usuario lleva a
+   Mis combinadas (#combinadas): los boletos guardados antes de empezar, seguidos en directo.
    Directo consulta ESPN al momento desde el navegador; el resto usa los datos guardados.
    Lee data/index.json (catálogo) y, cuando hacen falta, data/<competición>.json y data/<competición>-players.json,
    que genera update-data.cjs cada día. */
@@ -1126,11 +1127,18 @@ const isLive = m => m.state === 'in';
 const stTxt = m => m.state === 'pre' ? (LSTATUS[m.name] ?? (m.tv ? m.dt.toLocaleTimeString('es-ES', { hour: '2-digit', minute: '2-digit' }) : 'Hora por confirmar'))
   : LSTATUS[m.name] ?? (m.state === 'in' ? m.clock || 'En juego' : 'Final');
 // resumen y jugadas de un partido (se guardan 25 s si está en juego; si no, toda la visita)
+async function espnPlays(lg, id) {
+  let items = [];
+  for (let p = 1; p <= 4; p++) {
+    const j = await getEspn(`https://sports.core.api.espn.com/v2/sports/soccer/leagues/${lg}/events/${id}/competitions/${id}/plays?limit=1000&page=${p}`);
+    items = items.concat(j.items ?? []); if (p >= (j.pageCount ?? 1)) break;
+  }
+  return items;
+}
 function loadSum(m, force) {
   const o = LV.sum[m.id]; if (o && !force && (o.j || o.busy)) return;
   LV.sum[m.id] = { ...o, busy: 1 };
-  const plays = async () => { let items = []; for (let p = 1; p <= 4; p++) { const j = await getEspn(`https://sports.core.api.espn.com/v2/sports/soccer/leagues/${m.lg}/events/${m.id}/competitions/${m.id}/plays?limit=1000&page=${p}`); items = items.concat(j.items ?? []); if (p >= (j.pageCount ?? 1)) break; } return items; };
-  Promise.all([getEspn(`${ESPN}/${m.lg}/summary?event=${m.id}`), m.state === 'pre' ? Promise.resolve(null) : plays().catch(() => null)])
+  Promise.all([getEspn(`${ESPN}/${m.lg}/summary?event=${m.id}`), m.state === 'pre' ? Promise.resolve(null) : espnPlays(m.lg, m.id).catch(() => null)])
     .then(([j, items]) => { LV.sum[m.id] = { j, items, at: Date.now() }; })
     .catch(e => { LV.sum[m.id] = { ...LV.sum[m.id], busy: 0, err: e.message }; })
     .then(() => { if (view() === 'directo' && LV.x === m.lg + '|' + m.id) render(); });
@@ -1750,7 +1758,8 @@ function slipCard() {
     <ol class="sl">${it.map(li).join('')}</ol>
     <label class="stk2"><span>${S.bm === 'c' ? 'Importe' : 'Importe por apuesta'}</span><input type="text" inputmode="decimal" id="bstake" value="${esc(String(S.bs ?? ''))}"><b>€</b></label>
     <div id="stot" class="stot" aria-live="polite">${slipTotals(it)}</div>
-    <p class="mut snote">Si escribes la cuota de tu casa, se usa esa; si no, la aproximada (la gris).</p></aside>`;
+    <p class="mut snote">Si escribes la cuota de tu casa, se usa esa; si no, la aproximada (la gris).</p>
+    ${cbSaveBox(it)}</aside>`;
 }
 function vBets(L) {
   if (S.bx === 'g') { vGen(L); return; }
@@ -1989,8 +1998,352 @@ function vGen(L) {
   ${n ? `<div class="sbar"><button type="button" data-sgo>${ICON.ticket}<span>Boleto · ${plural(n, 'apuesta')}</span><b>${tot.length ? (S.bm === 'c' ? 'Cuota ' + f2(tot.reduce((a, x) => a * x.odd, 1)) : eur(tot.reduce((a, x) => a + stake() * x.odd, 0))) : ''}</b></button></div>` : ''}`;
 }
 
+// --- fútbol: de qué partido es cada apuesta y cómo va en directo (los mercados son de los 90 minutos) ---
+const CSP = 'fb';
+const cbNext = b => C[b.lg]?.next.find(n => n.id && ((n.h === b.h && n.a === b.a) || (n.h === b.a && n.a === b.h)));
+const cbLeg = (x, nx) => ({ ev: String(nx.id), lg: x.b.lg, cn: C[x.b.lg]?.short ?? '', dt: nx.dt.getTime(), tv: nx.tv !== 0, A: tSnap(x.A), B: tSnap(x.B),
+  m: x.b.m, o: x.b.o, mn: mName(x.m, x.A, x.B), lab: x.lab, q: x.odd });
+const cbUrl = l => `${ESPN}/${l.lg}/summary?event=${l.ev}`;
+const cbComp = l => COMP[l.lg]?.short ?? l.cn ?? '';
+const cbWhen = l => l.tv === false ? `hacia el ${new Date(l.dt).toLocaleDateString('es-ES', { day: 'numeric', month: 'short' })} · hora por confirmar` : fdt(new Date(l.dt));
+// las jugadas solo hacen falta para separar por partes córners, faltas y tiros (1ª parte, o los 90 minutos si hubo prórroga)
+const CPLAY = new Set(['c', 'f', 'sot']);
+async function cbFetch(legs) {
+  const l0 = legs[0], j = await getEspn(cbUrl(l0)), c = j.header?.competitions?.[0];
+  const per = c?.status?.period ?? 0, state = c?.status?.type?.state;
+  const need = (legs.some(l => l.m === 'c1') && (per >= 2 || state === 'post')) || (per >= 3 && legs.some(l => l.m === 'cw' || CPLAY.has(BMK[l.m]?.st)));
+  return { j, items: need ? await espnPlays(l0.lg, l0.ev).catch(() => null) : null, at: Date.now() };
+}
+// más o menos de una línea: s (estado), done (ya no puede cambiar porque acabó su partido o su parte), now (si acabara ahora)
+function cbLine(v, o, done, pl) {
+  if (v == null) return { s: done ? 'unk' : 'live', done, cur: done ? 'No se ha podido comprobar: mírala en tu casa de apuestas.' : 'Aún sin datos' };
+  const x = +o.slice(1), ov = o[0] === 'o', need = Math.floor(x) + 1;
+  const s = v > x ? (ov ? 'w' : 'l') : done ? (ov ? 'l' : 'w') : 'live';
+  const cur = done ? `Acabó con ${v}` : `${pl ? 'Lleva' : 'Van'} ${v}: ${v > x ? `ya pasa de ${f1(x)}` : ov ? (need - v === 1 ? 'falta 1' : `faltan ${need - v}`) : `como mucho ${need - 1}`}`;
+  return { s, done, now: ov ? v > x : v < x, prog: v / need, cur };
+}
+const PSTAT = { g: 'totalGoals', as: 'goalAssists', sot: 'shotsOnTarget', sh: 'totalShots', f: 'foulsCommitted', y: 'yellowCards' };
+function cbEval(l) {
+  const o = CB.sum[l.ev], c = o?.j?.header?.competitions?.[0];
+  if (!c) return { s: l.r ?? (l.dt > Date.now() ? 'pre' : 'wait') };
+  const j = o.j, ty = c.status?.type ?? {}, state = ty.state ?? 'pre', name = ty.name ?? '', per = c.status?.period ?? 0;
+  const m = pEv({ id: l.ev, date: c.date, competitions: [c] }, l.lg), t = m.dt.getTime();
+  const base = { fresh: true, dt: Number.isFinite(t) ? t : null, stt: stTxt(m), fin: state === 'post' };
+  if (/POSTPONED|CANCELED|ABANDONED/.test(name)) return { ...base, fin: true, s: 'v', done: true, cur: `Partido ${(LSTATUS[name] ?? 'suspendido').toLowerCase()}: la apuesta se anula.` };
+  if (state === 'pre') return { ...base, s: 'pre' };
+  const sd = id => id === m.h.T.id ? 'h' : id === m.a.T.id ? 'a' : null, sA = sd(String(l.A.id)), sB = sd(String(l.B.id));
+  if (!sA || !sB) return { ...base, s: 'unk', done: state === 'post', cur: 'No se encuentran los equipos en el partido.' };
+  base.sc = [m[sA].sc, m[sB].sc];
+  const LS = liveStats(m, j, o.items), et = per >= 3 || /AET|PEN|EXTRA|SHOOTOUT/.test(name);
+  const end90 = state === 'post' || et || name === 'STATUS_END_OF_REGULATION', end1 = end90 || per >= 2 || name === 'STATUS_HALFTIME';
+  // una estadística de un equipo en los 90 minutos (p 'ft') o en la 1ª parte (p '1')
+  const val = (k, s, p) => {
+    if (p === '1' && per <= 1 && !end90) return k === 'g' ? m[s].sc : LS.val(k, s, 'ft'); // aún en la 1ª parte o en el descanso: el total es el de la 1ª parte
+    if (p === '1') return LS.val(k, s, '1');
+    if (!et) return k === 'g' ? m[s].sc : LS.val(k, s, 'ft');
+    return add(LS.val(k, s, '1'), LS.val(k, s, '2')); // hubo prórroga: solo cuentan los 90 minutos
+  };
+  const unk = { ...base, s: end90 ? 'unk' : 'live', done: end90, cur: end90 ? 'No se ha podido comprobar: mírala en tu casa de apuestas.' : 'Aún sin datos' };
+  const k = l.m, mk = BMK[k];
+  if (k === 'res' || k === 'dc' || k === 'btts') {
+    const a = val('g', sA, 'ft'), b = val('g', sB, 'ft'); if (a == null || b == null) return unk;
+    if (k === 'btts') {
+      const both = a > 0 && b > 0, si = l.o === 'si';
+      return { ...base, s: both ? (si ? 'w' : 'l') : end90 ? (si ? 'l' : 'w') : 'live', done: end90, now: si ? both : !both,
+        cur: both ? 'Han marcado los dos' : a || b ? `Solo ha marcado ${a ? l.A.n : l.B.n}` : 'No ha marcado ninguno' };
+    }
+    const d = a - b, ok = { 1: d > 0, X: d === 0, 2: d < 0, '1X': d >= 0, X2: d <= 0, 12: d !== 0 }[l.o];
+    return { ...base, s: end90 ? (ok ? 'w' : 'l') : 'live', done: end90, now: !!ok, cur: et ? `A los 90 minutos: ${a} - ${b}` : '' };
+  }
+  if (k === 'pen') {
+    const has = LS.kev.some(e => (e.period?.number ?? 9) <= 2 && /penalty/i.test((e.type?.type ?? '') + ' ' + (e.type?.text ?? '')) && !e.shootout)
+      || (!et && (j.boxscore?.teams ?? []).some(x => +((x.statistics ?? []).find(z => z.name === 'penaltyKickShots')?.displayValue) > 0));
+    const si = l.o === 'si';
+    return { ...base, s: has ? (si ? 'w' : 'l') : end90 ? (si ? 'l' : 'w') : 'live', done: end90, now: si ? has : !has, cur: has ? 'Ha habido penalti' : end90 ? 'No hubo penaltis' : 'Sin penaltis de momento' };
+  }
+  if (k === 'cw') {
+    const a = val('c', sA, 'ft'), b = val('c', sB, 'ft'); if (a == null || b == null) return unk;
+    const ok = l.o === 'A' ? a > b : l.o === 'B' ? b > a : a === b;
+    return { ...base, s: end90 ? (ok ? 'w' : 'l') : 'live', done: end90, now: ok, cur: `Córners: ${l.A.ab} ${a} - ${b} ${l.B.ab}` };
+  }
+  if (mk?.th) {
+    const p = mk.p ?? 'ft', a = val(mk.st, sA, p), b = val(mk.st, sB, p);
+    return { ...base, ...cbLine(mk.who === 'tot' ? add(a, b) : mk.who === 'A' ? a : b, l.o, p === '1' ? end1 : end90) };
+  }
+  if (k.startsWith('p.')) { // jugador: si no llega a jugar, la apuesta se anula
+    const [, st, , pid] = k.split('.'); let pl = null;
+    for (const r of j.rosters ?? []) for (const x of r.roster ?? []) if (String(x.athlete?.id) === pid) pl = x;
+    const played = !!(pl && (pl.starter || pl.subbedIn));
+    if (end90 && !played) return j.rosters?.length ? { ...base, s: 'v', done: true, cur: 'No ha jugado: la apuesta se anula.' } : unk;
+    const r = cbLine(played ? Number((pl.stats ?? []).find(z => z.name === PSTAT[st])?.value) || 0 : 0, l.o, end90, true);
+    if (!played) r.cur = j.rosters?.length ? 'Aún no ha salido al campo' : 'Aún no se conocen las alineaciones';
+    return { ...base, ...r };
+  }
+  return unk;
+}
+/* ---------- Menú de usuario y Mis combinadas ---------- */
+// Arriba a la derecha, el botón del usuario abre un menú: iniciar sesión, registrarse y el plan llegarán más adelante
+// (harán falta cuentas en un servidor); Mis combinadas ya funciona. Las combinadas se guardan en este dispositivo
+// (localStorage, una sola lista para fútbol y NBA) y solo antes de que empiece el primero de sus partidos. Después,
+// cada apuesta se sigue con el resumen del partido en ESPN: mientras haya alguno en juego se actualiza cada 30 segundos.
+// Una apuesta se da por acertada o fallada en cuanto ya no puede cambiar (más de 2,5 goles con 3 goles en el marcador),
+// pero el resultado solo se guarda cuando acaba su partido (o su parte).
+const CKEY = 'golmetria-combis-v1', CMAX = 60, CLOG = 60;
+const UI = {
+  user: '<svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="8" r="4"/><path d="M4 21c0-4.4 3.6-7 8-7s8 2.6 8 7"/></svg>',
+  login: '<svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 3h4a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2h-4M10 17l5-5-5-5M15 12H3"/></svg>',
+  reg: '<svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="9" cy="8" r="4"/><path d="M2 21c0-4 3-6.5 7-6.5s7 2.5 7 6.5M19 8v6M16 11h6"/></svg>',
+  plan: '<svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" aria-hidden="true"><path d="M12 2.8l2.8 5.9 6.4.8-4.7 4.4 1.2 6.4L12 17.2l-5.7 3.1 1.2-6.4-4.7-4.4 6.4-.8z"/></svg>',
+  save: '<svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M19 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11l5 5v11a2 2 0 0 1-2 2zM17 21v-8H7v8M7 3v5h8"/></svg>',
+  trash: '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 6h18M8 6V4h8v2M19 6l-1 14H6L5 6M10 11v6M14 11v6"/></svg>',
+  ok: '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>',
+  no: '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg>',
+  clock: '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg>',
+  void: '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" aria-hidden="true"><path d="M6 12h12"/></svg>',
+};
+const cbAll = () => { try { const a = JSON.parse(localStorage.getItem(CKEY) ?? '[]'); return Array.isArray(a) ? a.filter(c => c && typeof c.id === 'string' && Array.isArray(c.legs) && c.legs.length && c.legs.every(l => l && l.ev && l.A && l.B)) : []; } catch (e) { return []; } };
+const cbPut = a => { try { localStorage.setItem(CKEY, JSON.stringify(a.slice(0, CMAX))); return true; } catch (e) { return false; } };
+const cbMine = () => cbAll().filter(c => c.sp === CSP);
+const tSnap = t => ({ id: t.id, n: t.n, s: t.s, ab: t.ab, c1: t.c1, c2: t.c2, tx: t.tx, logo: t.logo });
+const CB = { sum: {}, busy: {}, err: {}, msg: null, saving: false, log: new Set(), at: 0 };
+const DONE = new Set(['w', 'l', 'v']), FIN = new Set(['w', 'l', 'v', 'unk']); // unk: el partido acabó, pero no se pudo comprobar
+// estado de una combinada o múltiple a partir del de sus apuestas (s: w acertada, l fallada, v anulada; el resto, sin decidir)
+function cbTot(c, st) {
+  const legs = c.legs.map((l, i) => ({ l, s: st[i].s, now: st[i].now })), q = x => x.s === 'v' ? 1 : x.l.q, fin = x => FIN.has(x.s);
+  const go = () => legs.some(x => x.s !== 'pre') ? 'live' : 'pre';
+  if (c.bm === 'm') {
+    const won = legs.reduce((a, x) => a + (x.s === 'w' ? c.st * x.l.q : x.s === 'v' ? c.st : 0), 0);
+    const open = legs.filter(x => !fin(x)), max = won + open.reduce((a, x) => a + c.st * x.l.q, 0);
+    const nowW = won + open.reduce((a, x) => a + (x.now ? c.st * x.l.q : 0), 0), nw = legs.filter(x => x.s === 'w').length;
+    const s = open.length ? go() : legs.some(x => x.s === 'unk') ? 'unk' : won > 0 ? 'w' : 'l';
+    return { s, bet: c.st * legs.length, won, max, nowW, nw, n: legs.length, npre: legs.filter(x => x.s === 'pre' || x.s === 'wait').length };
+  }
+  const odd = legs.reduce((a, x) => a * q(x), 1), max = c.st * odd;
+  const s = legs.some(x => x.s === 'l') ? 'l' : legs.every(fin) ? (legs.some(x => x.s === 'unk') ? 'unk' : legs.every(x => x.s === 'v') ? 'v' : 'w') : go();
+  const nowOk = legs.every(x => x.s === 'w' || x.s === 'v' || x.s === 'pre' || x.s === 'wait' || (!fin(x) && x.now));
+  return { s, bet: c.st, max, odd, nowOk, npre: legs.filter(x => x.s === 'pre' || x.s === 'wait').length, nw: legs.filter(x => x.s === 'w').length, n: legs.length };
+}
+// combinada terminada según lo guardado (para el número del botón del usuario)
+const cbDone = c => c.bm === 'm' ? c.legs.every(l => FIN.has(l.r)) : c.legs.some(l => l.r === 'l') || c.legs.every(l => FIN.has(l.r));
+function uPaint() {
+  const el = $('#ubn'), b = $('#ubtn'); if (!el || !b) return;
+  const n = cbMine().filter(c => !cbDone(c)).length;
+  el.hidden = !n; el.textContent = n;
+  b.setAttribute('aria-label', n ? `Tu cuenta y tus combinadas: ${plural(n, 'combinada')} sin terminar` : 'Tu cuenta y tus combinadas');
+}
+const USOON = {
+  login: 'Muy pronto podrás iniciar sesión y ver tus combinadas en cualquier dispositivo. Por ahora se guardan en este.',
+  reg: 'Muy pronto podrás crear tu cuenta. Por ahora no hace falta: todo se guarda en este dispositivo.',
+  plan: 'Ahora tienes el plan Gratis, con todo incluido. Más adelante habrá planes con más funciones.',
+};
+function uOpen() {
+  const m = $('#umenu'), all = cbAll(), n = all.filter(c => c.sp === CSP).length;
+  m.innerHTML = `<div class="uhd"><span class="uav" aria-hidden="true">${UI.user}</span><div><b>Invitado</b><small>No has iniciado sesión</small></div></div>
+    <div class="uls">
+    <button type="button" class="uit" data-usoon="login" style="--i:0">${UI.login}<span>Iniciar sesión</span><em>Pronto</em></button>
+    <button type="button" class="uit" data-usoon="reg" style="--i:1">${UI.reg}<span>Registrarse</span><em>Pronto</em></button>
+    <a class="uit" href="#combinadas" style="--i:2">${ICON.ticket}<span>Mis combinadas</span>${n ? `<b class="ucn">${n}</b>` : ''}</a>
+    <button type="button" class="uit" data-usoon="plan" style="--i:3">${UI.plan}<span>Mi plan</span><em>Gratis</em></button></div>
+    <p class="unote" id="unote" aria-live="polite"></p>`;
+  m.hidden = false; $('#ubtn').setAttribute('aria-expanded', 'true');
+  // que no se salga de la pantalla (si el botón no está pegado al borde derecho)
+  m.style.right = ''; m.style.removeProperty('--ar');
+  const r = m.getBoundingClientRect(), sh = r.left < 8 ? 8 - r.left : r.right > innerWidth - 8 ? innerWidth - 8 - r.right : 0;
+  if (sh) { m.style.right = -sh + 'px'; m.style.setProperty('--ar', 11 + sh + 'px'); }
+}
+function uClose(focus) {
+  const m = $('#umenu'); if (!m || m.hidden) return;
+  m.hidden = true; $('#ubtn').setAttribute('aria-expanded', 'false');
+  if (focus) $('#ubtn').focus();
+}
+// un toque fuera del menú (o en un enlace del menú) lo cierra
+D.addEventListener('click', e => { const m = $('#umenu'); if (m && !m.hidden && (!e.target.closest('.user') || e.target.closest('.umenu a'))) uClose(); }, true);
+D.addEventListener('keydown', e => { if (e.key === 'Escape' && $('#umenu') && !$('#umenu').hidden) uClose(true); });
+// si otra pestaña cambia las combinadas
+addEventListener('storage', e => { if (e.key !== CKEY) return; uPaint(); if (view() === 'combinadas') render(); });
+// el boleto, como se va a guardar: firma para no guardar dos veces lo mismo
+const cbSig = c => [c.bm, c.st, ...c.legs.map(l => [l.ev, l.m, l.o, l.q].join('|'))].join(';');
+const slipSig = () => S.bm + '|' + S.slip.map(slipKey).join(';');
+// partido de ESPN de cada apuesta del boleto y hora del primero
+function cbInfo(it) {
+  const nx = it.map(x => x.miss ? null : cbNext(x.b) ?? null), miss = nx.some(n => !n);
+  const first = miss ? null : Math.min(...nx.map(n => n.dt.getTime()));
+  return { nx, miss, first, started: first != null && first <= Date.now() };
+}
+function cbSaveBox(it) {
+  const { miss, first, started } = cbInfo(it), msg = CB.msg && CB.msg.sig === slipSig() ? CB.msg : null;
+  const dis = CB.saving || miss || started;
+  return `<div class="cbsv">
+    ${started ? '<p class="swarn">Ya ha empezado el primer partido de este boleto: las combinadas solo se pueden guardar antes de que empiece.</p>'
+      : miss ? '<p class="mut snote">Para guardarla, todas las apuestas tienen que ser de partidos que aún no se han jugado (los de la lista de próximos partidos).</p>' : ''}
+    <button type="button" class="more cbsb" data-cbsave${dis ? ' disabled' : ''}>${UI.save}<span>${CB.saving ? 'Comprobando los partidos…' : 'Guardar en Mis combinadas'}</span></button>
+    ${!miss && !started ? `<p class="mut snote">Puedes guardarla hasta que empiece el primer partido (${esc(fdt(new Date(first)))}). Luego podrás seguirla en directo.</p>` : ''}
+    ${msg ? (msg.ok ? `<p class="cbok" role="status">${UI.ok}<span>${esc(msg.txt)} <a href="#combinadas">Ver Mis combinadas</a></span></p>` : `<p class="swarn" role="alert">${esc(msg.txt)}</p>`) : ''}</div>`;
+}
+const cbMsg = (ok, txt) => { CB.msg = { ok, txt, sig: slipSig() }; CB.saving = false; render(); };
+async function cbSave() {
+  const it = slipItems(), st = stake();
+  if (it.some(x => x.miss)) return cbMsg(false, 'Espera a que se carguen todas las apuestas del boleto.');
+  if (it.some(x => x.odd == null)) return cbMsg(false, 'Hay apuestas sin cuota: escribe la cuota de tu casa de apuestas.');
+  if (!(st > 0)) return cbMsg(false, 'Escribe el importe que quieres apostar.');
+  const { nx, miss } = cbInfo(it);
+  if (miss) return cbMsg(false, 'Hay apuestas de partidos que no están en la lista de próximos partidos.');
+  const legs = it.map((x, i) => cbLeg(x, nx[i]));
+  CB.saving = true; render();
+  // se comprueba en ESPN que ningún partido ha empezado y se coge la hora buena
+  const evs = [...new Map(legs.map(l => [l.ev, l])).values()];
+  const got = await Promise.all(evs.map(l => getEspn(cbUrl(l)).then(j => [l.ev, j]).catch(() => [l.ev, null])));
+  let gone = null;
+  for (const [ev, j] of got) {
+    const c = j?.header?.competitions?.[0]; if (!c) continue;
+    const t = Date.parse(c.date), state = c.status?.type?.state;
+    for (const l of legs) if (l.ev === ev) { if (Number.isFinite(t)) l.dt = t; if (state && state !== 'pre') gone = l; }
+  }
+  if (!gone) gone = legs.find(l => l.dt <= Date.now());
+  else gone = legs.filter(l => l.ev === gone.ev || l.dt <= Date.now()).sort((a, b) => a.dt - b.dt)[0];
+  if (gone) return cbMsg(false, `${gone.A.n} - ${gone.B.n} ya ha empezado: las combinadas solo se pueden guardar antes de que empiece el primer partido.`);
+  const c = { id: 'c' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6), sp: CSP, at: Date.now(), bm: S.bm === 'm' ? 'm' : 'c', st, legs, log: [] };
+  const all = cbAll();
+  if (all.some(x => cbSig(x) === cbSig(c))) return cbMsg(true, 'Esta combinada ya estaba guardada.');
+  c.log.push({ t: c.at, x: `Guardada: ${plural(legs.length, 'apuesta')}, ${c.bm === 'c' ? `cuota ${f2(legs.reduce((a, l) => a * l.q, 1))}` : 'múltiple'}, ${eur(st)}${c.bm === 'm' ? ' cada una' : ''}.` });
+  if (!cbPut([c, ...all])) return cbMsg(false, 'No se ha podido guardar: el navegador no deja guardar datos en este dispositivo.');
+  uPaint();
+  cbMsg(true, `Guardada (${plural(legs.length, 'apuesta')}).`);
+}
+// carga (o recarga) los resúmenes de los partidos que hacen falta; al acabar, se vuelve a pintar
+function cbLoad(force) {
+  const now = Date.now(), want = new Map();
+  for (const c of cbMine()) for (const l of c.legs) {
+    if (l.fin || CB.busy[l.ev] || want.has(l.ev) || (CB.err[l.ev] && !force)) continue; // ya acabó (y está guardado), se está cargando o falló
+    const o = CB.sum[l.ev], age = o ? now - o.at : Infinity, live = l.dt <= now + 6e4;
+    if (force === 2 || (live ? age > (force ? 5e3 : 25e3) : age > 6e5)) want.set(l.ev, c.legs.filter(x => x.ev === l.ev)); // 2: botón «Actualizar»
+  }
+  for (const [ev, legs] of want) {
+    CB.busy[ev] = 1;
+    cbFetch(legs).then(o => { CB.sum[ev] = o; delete CB.err[ev]; }).catch(e => { CB.err[ev] = e.message || 'error'; })
+      .finally(() => { delete CB.busy[ev]; if (view() === 'combinadas' && !Object.keys(CB.busy).length) render(); });
+  }
+  return want.size > 0;
+}
+// ¿hay que seguir actualizando? (algún partido empezado y sin acabar)
+const cbActive = () => cbMine().some(c => c.legs.some(l => !l.fin && l.dt <= Date.now() + 6e4));
+setInterval(() => { if (view() === 'combinadas' && !D.hidden && cbActive()) cbLoad(true); }, 30e3);
+// pasa lo nuevo a las combinadas guardadas: estado de cada apuesta, marcador, resultado final y lo que va pasando
+function cbUpdate(all) {
+  let ch = false;
+  for (const c of all) {
+    if (c.sp !== CSP) continue;
+    const st = c.legs.map(l => cbEval(l));
+    c.legs.forEach((l, i) => {
+      const e = st[i]; if (!e.fresh) return;
+      if (e.dt && e.dt !== l.dt) { l.dt = e.dt; ch = true; }
+      if (e.sc && String(e.sc) !== String(l.sc)) { l.sc = e.sc; ch = true; }
+      if (e.stt !== l.stt) { l.stt = e.stt; ch = true; }
+      if (e.fin && !l.fin) { l.fin = 1; ch = true; }
+      const k = e.s + '|' + (e.cur ?? '');
+      if (k !== l.k) {
+        const was = l.k?.split('|')[0], tag = `${l.lab} (${l.mn})`;
+        const x = e.s === 'pre' ? null : e.s === 'w' ? `${tag}: acertada${e.cur ? `. ${e.cur}` : ''}.` : e.s === 'l' ? `${tag}: fallada${e.cur ? `. ${e.cur}` : ''}.`
+          : e.s === 'v' ? `${tag}: anulada. ${e.cur ?? ''}` : e.s === 'unk' ? `${tag}: no se ha podido comprobar.` : was == null || was === 'pre' ? `Empieza ${l.A.n} - ${l.B.n}.` : e.cur ? `${tag}: ${e.cur}.` : null;
+        if (x && !c.log.slice(-c.legs.length).some(y => y.x === x)) c.log.push({ t: Date.now(), x });
+        l.k = k; ch = true;
+      }
+      if (e.done && FIN.has(e.s) && l.r !== e.s) { l.r = e.s; l.fv = e.cur ?? ''; ch = true; }
+    });
+    const t = cbTot(c, c.legs.map((l, i) => ({ s: l.r ?? st[i].s, now: st[i].now })));
+    if (FIN.has(t.s) && cbDone(c) && c.k !== t.s) {
+      c.log.push({ t: Date.now(), x: t.s === 'unk' ? 'Terminada, pero hay apuestas que no se han podido comprobar: míralas en tu casa de apuestas.' : c.bm === 'm' ? `Terminada: ${t.nw} de ${t.n} acertadas, cobras ${eur(t.won)}.` : t.s === 'w' ? `¡Combinada acertada! Cobras ${eur(t.max)}.` : t.s === 'v' ? 'Combinada anulada: te devuelven el importe.' : 'Combinada perdida.' });
+      c.k = t.s; ch = true;
+    }
+    if (c.log.length > CLOG) c.log = c.log.slice(-CLOG);
+  }
+  if (ch) cbPut(all);
+}
+const ST_TXT = { pre: 'Sin empezar', wait: 'Comprobando…', live: 'En juego', w: 'Acertada', l: 'Fallada', v: 'Anulada', unk: 'Sin comprobar' };
+const ST_I = { pre: UI.clock, wait: UI.clock, live: '<span class="ldot" aria-hidden="true"></span>', w: UI.ok, l: UI.no, v: UI.void, unk: UI.clock };
+// apuestas de un mismo partido, juntas bajo el marcador
+function cbGroupHtml(g) {
+  const { l, e } = g[0], sc = g.map(x => x.e.sc).find(Boolean) ?? l.sc, stt = g.map(x => x.e.stt).find(Boolean) ?? l.stt ?? '';
+  const ss = g.map(x => x.l.r ?? x.e.s), live = ss.some(s => s === 'live' || s === 'wait') && !l.fin;
+  const when = !sc ? cbWhen(l) : stt;
+  const score = sc ? `<span class="cbsc num">${esc(sc[0])} - ${esc(sc[1])}</span>` : '<span class="cbsc cbvs">-</span>';
+  const bet = ({ l, e }) => {
+    const s = l.r ?? e.s, cur = l.r ? l.fv : e.cur;
+    const bar = !l.r && e.prog != null && s === 'live' ? `<div class="cbbar${e.now ? ' ok' : ''}" aria-hidden="true"><i style="width:${Math.round(Math.min(1, e.prog) * 100)}%"></i></div>` : '';
+    const hint = s === 'live' && e.now != null ? `<small class="cbnow ${e.now ? 'ok' : 'ko'}">${e.now ? 'Si acabara ahora, la acertarías' : 'Si acabara ahora, la fallarías'}</small>` : '';
+    return `<li class="cbleg s-${s}"><div class="cbm"><span class="cbw">${esc(l.mn)}: <b>${esc(l.lab)}</b> <span class="mut">· cuota ${f2(l.q)}</span></span>
+      ${cur ? `<small class="cbcur">${esc(cur)}</small>` : ''}${bar}${hint}</div>
+      <span class="cbst st-${s}">${ST_I[s] ?? ''}<span>${ST_TXT[s] ?? ''}</span></span></li>`;
+  };
+  return `<li class="cbg${live ? ' cbon' : ''}"><div class="cbgh"><small class="mut">${live ? ST_I.live : ''}${esc(cbComp(l))}${when ? ` · ${esc(when)}` : ''}</small>
+    <div class="cbt"><span class="tn">${badge(l.A, 22)}<b>${esc(l.A.n)}</b></span>${score}<span class="tn r"><b>${esc(l.B.n)}</b>${badge(l.B, 22)}</span></div></div>
+    <ul class="cbbets">${g.map(bet).join('')}</ul></li>`;
+}
+function cbCard(c) {
+  const st = c.legs.map(l => cbEval(l)), ss = c.legs.map((l, i) => ({ s: l.r ?? st[i].s, now: st[i].now })), t = cbTot(c, ss);
+  const n = c.legs.length, kind = c.bm === 'm' ? 'Múltiple' : n === 1 ? 'Apuesta' : 'Combinada';
+  const pill = { pre: 'Sin empezar', live: 'En juego', w: c.bm === 'm' ? 'Terminada' : 'Acertada', l: c.bm === 'm' ? 'Terminada' : 'Perdida', v: 'Anulada', unk: 'Sin comprobar' }[t.s] ?? '';
+  const row = (k, v, cls = '') => `<div class="str${cls}"><span>${k}</span><b class="num">${v}</b></div>`;
+  const sum = c.bm === 'm'
+    ? `${row('Apostado', `${eur(t.bet)} <small>(${eur(c.st)} × ${n})</small>`)}${row(t.s === 'live' || t.s === 'pre' ? 'Ganado hasta ahora' : 'Cobras', eur(t.won))}${t.s === 'live' || t.s === 'pre' ? row('Si aciertas las que quedan', eur(t.max), ' big') : row('Resultado', `${t.won - t.bet >= 0 ? '+' : '−'}${eur(Math.abs(t.won - t.bet))}`, ' big')}`
+    : `${row('Importe', eur(c.st))}${row('Cuota total', f2(t.odd))}${row(t.s === 'w' ? 'Cobras' : t.s === 'v' ? 'Te devuelven' : t.s === 'l' ? 'Habrías cobrado' : 'Si aciertas todas', eur(t.s === 'v' ? c.st : t.max), ' big')}`;
+  const pend = t.npre ? ` (${plural(t.npre, 'apuesta')} sin empezar)` : '';
+  const nowTxt = t.s !== 'live' ? '' : c.bm === 'm'
+    ? `<p class="cbsim">${ST_I.live}<span>Si ${t.npre ? 'los partidos en juego acabaran' : 'todo acabara'} ahora: <b>cobrarías ${eur(t.nowW)}</b> de ${eur(t.bet)} apostados${pend}.</span></p>`
+    : `<p class="cbsim ${t.nowOk ? 'ok' : 'ko'}">${ST_I.live}<span>${t.nowOk ? (t.npre ? `De momento, <b>vas bien</b>${pend}.` : `Si todo acabara ahora: <b>ganarías ${eur(t.max)}</b>.`) : `Si acabara ahora: <b>la perderías</b>${pend}.`}</span></p>`;
+  const lo = CB.log.has(c.id), log = c.log ?? [];
+  return `<article class="card cbc t-${t.s}" id="cb-${esc(c.id)}">
+    <div class="hd"><div><h2>${kind}${n > 1 ? ` de ${n}` : ''}</h2><small class="mut">Guardada el ${esc(fdt(new Date(c.at)))}</small></div><span class="cbpill p-${t.s}">${t.s === 'live' ? ST_I.live : ''}${pill}</span></div>
+    ${nowTxt}
+    <ol class="cbl">${[...c.legs.reduce((mp, l, i) => mp.set(l.ev, [...(mp.get(l.ev) ?? []), { l, e: st[i] }]), new Map()).values()].map(cbGroupHtml).join('')}</ol>
+    <div class="stot">${sum}</div>
+    <div class="cbft"><button type="button" class="more sm" data-cblog="${esc(c.id)}" aria-expanded="${lo}">${lo ? 'Ocultar' : 'Ver'} cómo ha ido (${log.length})</button>
+      <button type="button" class="more sm cbdel" data-cbdel="${esc(c.id)}" aria-label="Borrar esta ${kind.toLowerCase()}">${UI.trash}<span>Borrar</span></button></div>
+    ${lo ? `<ol class="cblog" aria-label="Lo que ha pasado">${[...log].reverse().map(x => `<li><time>${esc(fdt(new Date(x.t)))}</time><span>${esc(x.x)}</span></li>`).join('')}</ol>` : ''}
+  </article>`;
+}
+function vCombis() {
+  const all = cbAll();
+  cbUpdate(all); uPaint();
+  const mine = all.filter(c => c.sp === CSP), other = all.length - mine.length;
+  const loading = cbLoad(false), live = mine.some(c => c.legs.some(l => !l.fin && l.dt <= Date.now()));
+  const errs = Object.keys(CB.err).filter(ev => mine.some(c => c.legs.some(l => l.ev === ev && !l.fin)));
+  const tab = (href, txt, n, cur) => `<a href="${href}"${cur ? ' aria-current="page"' : ''}>${txt}${n ? ` <b>${n}</b>` : ''}</a>`;
+  const tabs = `<nav class="cbsp" aria-label="Deporte">${CSP === 'fb' ? tab('#combinadas', 'Fútbol', mine.length, true) + tab('nba.html#combinadas', 'NBA', other, false) : tab('index.html#combinadas', 'Fútbol', other, false) + tab('#combinadas', 'NBA', mine.length, true)}</nav>`;
+  const order = c => cbDone(c) ? 2 : c.legs.some(l => l.dt <= Date.now()) ? 0 : 1; // en juego, sin empezar, terminadas
+  const list = [...mine].sort((a, b) => order(a) - order(b) || b.at - a.at);
+  const done = mine.filter(cbDone).length;
+  app.innerHTML = `<section class="green"><div class="wrap"><p class="eyebrow">${UI.user}<span>Tu cuenta · se guarda en este dispositivo</span></p>
+    <h1>Mis combinadas</h1><p>Guarda tu boleto en Apuestas antes de que empiece el primer partido y aquí verás cómo va cada apuesta, en directo.</p>${tabs}</div></section>
+    <div class="wrap sec cbsec">
+    ${mine.length ? `<div class="cbbar0"><p class="mut" aria-live="polite">${live ? `${ST_I.live} Se actualiza sola cada 30 segundos mientras haya partidos en juego.` : mine.every(cbDone) ? 'Todas tus combinadas han terminado.' : 'Cuando empiece un partido, se actualiza sola cada 30 segundos.'}${loading ? ' Cargando…' : ''}</p>
+      <div class="cbtools"><button type="button" class="more sm" data-cbref>Actualizar</button>${done ? `<button type="button" class="more sm" data-cbclr>Borrar las terminadas (${done})</button>` : ''}</div></div>` : ''}
+    ${errs.length ? `<p class="swarn">No se han podido cargar ${plural(errs.length, 'partido')} de ESPN. Se volverá a intentar en la próxima actualización.</p>` : ''}
+    ${list.length ? list.map(cbCard).join('') : `<div class="card"><p class="empty">Aún no tienes ${CSP === 'fb' ? 'combinadas de fútbol' : 'combinadas de la NBA'} guardadas. En <a href="#apuestas">Apuestas</a>, añade tus apuestas al boleto y pulsa «Guardar en Mis combinadas» antes de que empiece el primer partido.</p></div>`}
+    </div>`;
+}
+// clics del menú de usuario y de Mis combinadas (true si era uno de ellos)
+function cbClick(b, d) {
+  if (b.id === 'ubtn') { $('#umenu').hidden ? uOpen() : uClose(); return true; }
+  if (d.usoon) { const n = $('#unote'); if (n) n.textContent = USOON[d.usoon] ?? ''; return true; }
+  if ('cbsave' in d) { if (!CB.saving) cbSave(); return true; }
+  if ('cbref' in d) { cbLoad(2); render(); return true; }
+  if (d.cblog) { CB.log.has(d.cblog) ? CB.log.delete(d.cblog) : CB.log.add(d.cblog); render(); return true; }
+  if (d.cbdel) {
+    const c = cbAll().find(x => x.id === d.cbdel); if (!c) return true;
+    if (!confirm(`¿Borrar esta ${c.bm === 'm' ? 'múltiple' : 'combinada'} de ${plural(c.legs.length, 'apuesta')}?`)) return true;
+    cbPut(cbAll().filter(x => x.id !== d.cbdel)); uPaint(); render(); ($('[data-cbdel]') ?? $('.cbsec a'))?.focus(); return true;
+  }
+  if ('cbclr' in d) {
+    const n = cbMine().filter(cbDone).length;
+    if (n && confirm(`¿Borrar ${n === 1 ? 'la combinada terminada' : `las ${n} combinadas terminadas`}?`)) { cbPut(cbAll().filter(x => x.sp !== CSP || !cbDone(x))); uPaint(); render(); }
+    return true;
+  }
+  return false;
+}
+
 /* ---------- Render y eventos ---------- */
-const VIEWS = { analizar: vCompare, apuestas: vBets, clasificacion: vTable, calendario: vCal, equipo: vTeam, jugadores: vPlayers, directo: vLive };
+const VIEWS = { analizar: vCompare, apuestas: vBets, clasificacion: vTable, calendario: vCal, equipo: vTeam, jugadores: vPlayers, directo: vLive, combinadas: vCombis };
 if (location.hash === '#comparar') history.replaceState(null, '', '#analizar'); // nombre antiguo
 // sin ruta (al abrir la web) o #inicio: la pantalla para elegir deporte
 const view = () => { const h = location.hash.slice(1); return !h || h === 'inicio' ? 'inicio' : !VIEWS[h] ? 'analizar' : h === 'clasificacion' && COMP[S.lg]?.type === 'cup' ? 'calendario' : h; };
@@ -2044,11 +2397,13 @@ function render() {
   const f = sig(D.activeElement);
   hideTip(); ro.disconnect(); PEND = [];
   const v = view();
+  uPaint(); D.body.classList.toggle('cmb', v === 'combinadas');
   D.body.classList.toggle('home', v === 'inicio');
   if (v === 'inicio') { vHome(); return; }
   renderSel();
   $$('#views a[href^="#"], .live').forEach(a => a.setAttribute('aria-current', a.getAttribute('href') === '#' + v ? 'page' : 'false'));
   const ct = $('#views a[href="#clasificacion"]'); if (ct) ct.hidden = COMP[S.lg]?.type === 'cup'; // las copas no tienen clasificación
+  if (v === 'combinadas') { vCombis(); if (f) { const el = D.querySelector(f); if (el) el.focus({ preventScroll: true }); } keepY(y); return; } // no necesita los datos guardados
   if (!IDX) { app.innerHTML = idxErr ? errBox(idxErr) : loadingBox(); KEEPY = y; return; }
   if (v === 'directo') { vLive(); if (f) { const el = D.querySelector(f); if (el) el.focus({ preventScroll: true }); } keepY(y); return; } // no necesita los datos guardados
   const id = S.lg, L = C[id];
@@ -2098,6 +2453,7 @@ const KDEF = { n: 10, scope: 'all', venue: 'all', tn: 10, tv: 'all', pn: 0, pp: 
 D.addEventListener('click', e => {
   const b = e.target.closest('button'); if (!b) return;
   const d = b.dataset, on = b.getAttribute('aria-pressed') === 'true';
+  if (cbClick(b, d)) return; // menú del usuario y Mis combinadas
   if (b.id === 'theme') { const t = D.documentElement.dataset.theme === 'light' ? 'dark' : 'light'; D.documentElement.dataset.theme = t; try { localStorage.setItem(THEME, t); } catch (er) { /* nada */ } paintTheme(); return; }
   if (dlg.contains(b)) {
     if ('dclose' in d) dlg.close();
@@ -2270,6 +2626,6 @@ D.addEventListener('keydown', e => { if (e.key === 'Escape') hideTip(); });
 addEventListener('scroll', hideTip, { passive: true });
 dlg.addEventListener('close', () => { S.pl = null; hideTip(); });
 dlg.addEventListener('click', e => { if (e.target === dlg) dlg.close(); });
-addEventListener('hashchange', () => { S.open = null; KEEPY = 0; render(); scrollTo(0, 0); });
+addEventListener('hashchange', () => { uClose(); S.open = null; KEEPY = 0; render(); scrollTo(0, 0); });
 render();
 })();
