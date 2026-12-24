@@ -1099,10 +1099,6 @@ function optLab(m, o, A, B, k = 'n') {
 const grpOf = (m, o) => m.isP || m.kind === 'line' || m.kind === 'hc' ? m.k + '|' + o.slice(1) : m.k;
 const slipKey = b => [b.h, b.a, b.m, b.o].join('|');
 // fixed: el contexto de las cuotas (no cambia con los botones de arriba). Sin fixed: el de los porcentajes.
-// partido con cuotas reales de la casa (DraftKings vía ESPN): se busca en L.cal por los equipos
-const oddsGameOf = (h, a) => { const nx = nextOf(h, a); return nx ? ODDS[nx.id] ?? null : null; };
-// ¿la casa publica este mercado entero? (ganador, hándicap o total del partido)
-const realMarket = (g, m) => !!(g && (m.k === 'ml' ? g.ml : m.k === 'hc' ? g.spread : m.k === 'pt' ? g.total : null));
 function betCtx(h, a, fixed) {
   if (!T[h] || !T[a]) return null;
   const sp = !fixed && S.bv === 'split', n = fixed ? 10 : S.bn;
@@ -1177,7 +1173,7 @@ function realOdd(g, m, o){
   }
   if(m.k === 'hc'){
     const x = +o.slice(1), l = g.spread?.line;
-    if(l == null || Math.abs(x + l) > .01) return null;   // la línea de la casa (el local recibe -l)
+    if(l == null || Math.abs(x - l) > .01) return null;   // la línea de la casa es la del local (+4,5: el local empieza con 4,5 puntos)
     const p = fairP([g.spread.hOdds, g.spread.aOdds]); if(!p) return null;
     return { p: o[0] === 'A' ? p[0] : p[1], odd: am2dec(o[0] === 'A' ? g.spread.hOdds : g.spread.aOdds) };
   }
@@ -1190,6 +1186,12 @@ function realOdd(g, m, o){
   return null;
 }
 const hasReal = g => !!(g && (g.ml || g.spread || g.total));
+// nuestras líneas y, si no está entre ellas, la que da la casa (hándicap y puntos del partido)
+function linesFor(c, m, g) {
+  const l = linesOf(c, m), x = m.k === 'hc' ? g?.spread?.line : m.k === 'pt' ? g?.total?.line : null;
+  if (x == null || !isFinite(x) || Math.abs(x % 1) !== .5 || l.some(y => Math.abs(y - x) < .01)) return l;
+  return [...l, x].sort((a, b) => a - b);
+}
 
 // Cuota de casa: como hacen las casas, a cada probabilidad se le suma la mitad del margen (3 puntos en equipos, 4,5 en
 // jugadores). Al 50% sale 1,89 en equipos y 1,83 en jugadores, y el margen pesa más en las cuotas altas: un 20% paga
@@ -1390,9 +1392,9 @@ function slates() {
   });
 }
 // las opciones de un mercado de equipo, como en «Por partido»
-function optsOf(c, m) {
-  if (m.kind === 'line') return linesOf(c, m).flatMap(x => ['o' + x, 'u' + x]);
-  if (m.kind === 'hc') return linesOf(c, m).flatMap(x => ['A' + x, 'B' + x]);
+function optsOf(c, m, g) {
+  if (m.kind === 'line') return linesFor(c, m, g).flatMap(x => ['o' + x, 'u' + x]);
+  if (m.kind === 'hc') return linesFor(c, m, g).flatMap(x => ['A' + x, 'B' + x]);
   return m.kind === 'yn' ? ['si', 'no'] : m.kind === 'w3' ? ['1', 'X', '2'] : ['1', '2'];
 }
 // o: { pct: lo mínimo (0,9 = 90%) del porcentaje de «Por partido» }
@@ -1408,7 +1410,7 @@ function genCands(fx, o) {
       const ro = realOdd(gO, m, ov);
       out.push({ f, m, o: ov, p, h, who, lab, odd: ro?.odd ?? oddOf(m, p), real: !!ro });
     };
-    for (const m of BM) for (const ov of optsOf(cf, m)) add1(m, ov, f.id + m.k, `${mName(m, A, B)}: ${optLab(m, ov, A, B)}`);
+    for (const m of BM) for (const ov of optsOf(cf, m, gO)) add1(m, ov, f.id + m.k, `${mName(m, A, B)}: ${optLab(m, ov, A, B)}`);
     // jugadores: los que jugaron el último partido de su equipo (si no, puede que estén lesionados)
     for (const [side, t, Tm] of [['A', f.h, A], ['B', f.a, B]]) {
       const lastId = pick(t, 1, 'all')[0]?.m.id;
@@ -1520,7 +1522,7 @@ function vGen() {
     const head = `<div class="hd"><div><h2>${GEN.length ? plural(GEN.length, 'apuesta') : 'Sin apuestas'} · ${esc(dTxt)}</h2>
       <p class="mut">${plural(gm.length, 'partido')}, ${+t0 === +t1 ? `a las ${hhmm(t0)}` : same ? `de las ${hhmm(t0)} a las ${hhmm(t1)}` : `del ${dsh(t0)}, ${hhmm(t0)}, al ${dsh(t1)}, ${hhmm(t1)}`} (hora de aquí). Todas se dieron en al menos un ${S.gp}% de ${wTxt}, el mismo porcentaje que en «Por partido». Primero, las que más pagan.</p></div>
       ${GEN.length ? `<div class="gact"><button type="button" class="more sm" data-gcopy>Copiar la lista</button><button type="button" class="more sm" data-gall>Añadir todas al boleto</button>${S.gx.length ? '<button type="button" class="more sm" data-greset>Volver a la lista de antes de cambiar</button>' : ''}</div>` : ''}</div>
-      ${GEN.length ? '<p class="gapx">Las cuotas son una aproximación de lo que suelen pagar las casas de apuestas. En la tuya pueden ser algo distintas.</p>' : ''}`;
+      ${GEN.length ? `<p class="gapx">${GEN.some(z => z.real) ? 'Las marcadas «casa» son las cuotas reales de la casa; las demás, una aproximación de lo que suelen pagar.' : 'Las cuotas son una aproximación de lo que suelen pagar las casas de apuestas.'} En la tuya pueden ser algo distintas.</p>` : ''}`;
     const tips = [S.gp > 60 ? 'un porcentaje más bajo' : '', G.some || G.days.length < G.sl.length ? 'más partidos o días' : '', S.gt !== 'all' ? '«Todo»' : '', S.gou !== 'all' ? '«Todas» en «Más o menos»' : '', S.bv === 'split' ? '«Casa y fuera»' : ''].filter(Boolean);
     list = head + (GEN.length ? `<ol class="gl">${GEN.map((z, i) => {
       const key = genKey(z), H = TT(z.f.h), A = TT(z.f.a);
@@ -1561,12 +1563,10 @@ function vBets() {
     const ro = realOdd(gO, m, o), odd = ro?.odd ?? (p == null ? null : oddOf(m, p)), real = !!ro;
     return `<button type="button" class="bo${real ? ' real' : ''}" data-bet="${esc(key)}" aria-pressed="${inSlip.has(key)}" ${odd == null ? 'disabled' : ''} aria-label="${esc(`${mName(m, A, B)}: ${lab}. ${odd == null ? 'Sin datos' : `${real ? 'Cuota de la casa' : 'Cuota aproximada'} ${f2(odd)}`}${h == null ? '' : `. Se dio en el ${pTxt(h)} de los partidos elegidos`}`)}"><span>${esc(short ?? lab)}</span><b class="num">${odd == null ? '—' : f2(odd)}</b><small>${real ? 'casa' : h == null ? '' : pTxt(h)}</small></button>`;
   };
-  // ¿la casa publica este mercado (ganador/hándicap/total)? Si no, se quita para no enseñar cuotas inventadas
-  const skipMarket = m => hasReal(gO) && !realMarket(gO, m);
   const card = m => {
     let inner;
-    if (m.kind === 'line') inner = linesOf(cF, m).map(x => `<div class="bou"><span class="bl num">${f1(x)}</span>${btn(m, 'o' + x, `Más de ${f1(x)}`, 'Más')}${btn(m, 'u' + x, `Menos de ${f1(x)}`, 'Menos')}</div>`).join('');
-    else if (m.kind === 'hc') inner = linesOf(cF, m).map(x => `<div class="bou hc">${btn(m, 'A' + x, optLab(m, 'A' + x, A, B), optLab(m, 'A' + x, A, B, 's'))}${btn(m, 'B' + x, optLab(m, 'B' + x, A, B), optLab(m, 'B' + x, A, B, 's'))}</div>`).join('');
+    if (m.kind === 'line') inner = linesFor(cF, m, gO).map(x => `<div class="bou"><span class="bl num">${f1(x)}</span>${btn(m, 'o' + x, `Más de ${f1(x)}`, 'Más')}${btn(m, 'u' + x, `Menos de ${f1(x)}`, 'Menos')}</div>`).join('');
+    else if (m.kind === 'hc') inner = linesFor(cF, m, gO).map(x => `<div class="bou hc">${btn(m, 'A' + x, optLab(m, 'A' + x, A, B), optLab(m, 'A' + x, A, B, 's'))}${btn(m, 'B' + x, optLab(m, 'B' + x, A, B), optLab(m, 'B' + x, A, B, 's'))}</div>`).join('');
     else inner = `<div class="brow">${(m.kind === 'yn' ? ['si', 'no'] : m.kind === 'w3' ? ['1', 'X', '2'] : ['1', '2']).map(o => btn(m, o, optLab(m, o, A, B), optLab(m, o, A, B, 's'))).join('')}</div>`;
     return `<article class="card bmk"><h3>${esc(mName(m, A, B))}</h3>${inner || '<p class="empty">Sin datos.</p>'}</article>`;
   };
@@ -1575,7 +1575,7 @@ function vBets() {
   const perPick = `<div class="pers bper"><div class="qseg"><span>Mitades</span><div class="seg" role="group" aria-label="Mitad">${pb('h1', '1ª mitad')}${pb('h2', '2ª mitad')}</div></div>
     <div class="qseg"><span>Cuartos</span><div class="seg" role="group" aria-label="Cuarto">${['q1', 'q2', 'q3', 'q4'].map((v, i) => pb(v, `${i + 1}º`, PERN[v])).join('')}</div></div>
     ${bp === 'h2' ? '<p class="mut snote">La 2ª mitad cuenta la prórroga, si la hubo (como en las casas de apuestas).</p>' : bp === 'q4' ? '<p class="mut snote">El 4º cuarto no cuenta la prórroga.</p>' : ''}</div>`;
-  const cards = tab === 'jug' ? playersTab(cF, A, B, btn) : BM.filter(m => m.t === tab && (tab !== 'half' || m.pc === bp) && !skipMarket(m)).map(card).join('');
+  const cards = tab === 'jug' ? playersTab(cF, A, B, btn) : BM.filter(m => m.t === tab && (tab !== 'half' || m.pc === bp)).map(card).join('');
   const win = S.bn ? `sus últimos ${S.bn} partidos` : 'sus partidos de esta temporada';
   const n = S.slip.length, it = n ? slipItems() : [], tot = it.filter(x => x.odd != null);
   const exp = e ? `<p class="atn">Lo esperado: <b>${esc(A.ab)} ${Math.round(e.eh)} - ${Math.round(e.ea)} ${esc(B.ab)}</b>${e.nx ? ` · ${esc(fdt(e.nx.dt))}` : ''}${e.bh || e.ba ? ` · ${[e.bh ? A.n : '', e.ba ? B.n : ''].filter(Boolean).map(esc).join(' y ')} ${e.bh && e.ba ? 'juegan' : 'juega'} dos días seguidos` : ''}.</p>` : '';

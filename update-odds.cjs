@@ -1,4 +1,5 @@
 /* Cuotas reales de las casas (DraftKings vía ESPN) para los partidos próximos de la NBA.
+   Al acabar, también las de fútbol (update-odds-fb.cjs, en data/odds-fb.json).
    Escribe data/odds.json: id -> {provider, date, ml:{h,a}, spread:{line,hOdds,aOdds}, total:{line,over,under}}
    Se ejecuta en la tarea diaria, antes de guardar los cambios. */
 const fs = require('fs');
@@ -47,4 +48,7 @@ const num = s => { const n = parseFloat(String(s).replace(/[ou]/g,'').replace('+
   fs.mkdirSync('data', {recursive:true});
   fs.writeFileSync('data/odds.json', JSON.stringify(out));
   console.error('cuotas:', Object.keys(out.games).length, 'partidos');
-})().catch(e=>{ console.error(e.message); process.exit(1); });
+})().catch(e=>{ console.error(e.message); process.exitCode = 1; })
+  // y después, las de fútbol (data/odds-fb.json)
+  .then(()=>require('./update-odds-fb.cjs').run())
+  .catch(e=>{ console.error('fútbol:', e.message); process.exitCode = 1; });

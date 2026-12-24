@@ -74,9 +74,10 @@ const LINES = {};    // estadísticas de jugadores por partido
 const INFO = {};     // jugador -> [nombre, posición, dorsal, equipo] (de las alineaciones)
 const SQP = {};      // jugador -> [nombre, dorsal, posición, nacimiento, equipo] (de la plantilla oficial)
 const ALLC = {};     // partidos de un equipo en todas las competiciones cargadas
+let FODDS = {};      // cuotas reales de las casas de los próximos partidos (data/odds-fb.json): id del partido -> cuotas
 
-getJSON('index.json').then(d => {
-  IDX = d;
+Promise.all([getJSON('index.json'), getJSON('odds-fb.json').catch(() => null)]).then(([d, o]) => {
+  IDX = d; FODDS = o?.games ?? {};
   for (const c of d.comps) COMP[c.id] = c;
   if (!COMP[S.lg]) S.lg = d.comps[0]?.id;
   render();
@@ -1637,6 +1638,36 @@ function pmk(k) {
   return { k, isP: true, st, side, pid, opts: z.opts, n: pinfo(pid).name };
 }
 const mkOf = k => BMK[k] ?? (String(k).startsWith('p.') ? pmk(k) : null);
+/* ---------- cuotas reales de la casa (Bet365 o, si no las da, DraftKings; de ESPN, dos veces al día) ---------- */
+// Solo las del partido próximo con estos dos equipos y el primero en casa: resultado, doble oportunidad, goles en el
+// partido (la línea que da la casa) y «marca gol» de cada jugador. Las demás son las aproximadas de nuestro cálculo.
+const fxOf = (lg, h, a) => C[lg]?.next.find(n => n.h === h && n.a === a) ?? null;
+const oddsOf = (lg, h, a) => FODDS[fxOf(lg, h, a)?.id ?? ''] ?? null;
+const nrm = s => String(s ?? '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
+// «marca gol» de un jugador: por el nombre, que a veces la casa escribe distinto («Dominic Calvert» y «Dominic
+// Calvert-Lewin»): o es el mismo, o uno tiene todas las palabras del otro (al menos dos). Si hay dudas, no se usa.
+function scorerOdd(g, pid) {
+  if (!g?.sc) return null;
+  const me = nrm(pinfo(pid).name);
+  if (!me) return null;
+  const same = g.sc.filter(x => nrm(x[0]) === me);
+  if (same.length) return same.length === 1 ? same[0][1] : null;
+  const w = me.split(' '), inn = (a, b) => a.length > 1 && a.every(t => b.includes(t));
+  const near = g.sc.filter(x => { const v = nrm(x[0]).split(' '); return inn(v, w) || inn(w, v); });
+  return near.length === 1 ? near[0][1] : null;
+}
+// { odd, by } de una opción, si la casa la da
+function realOdd(g, m, o) {
+  if (!g || !m) return null;
+  let odd = null, by = null;
+  if (m.k === 'res' && g.res) [odd, by] = [{ 1: g.res.h, X: g.res.x, 2: g.res.a }[o], g.res.by];
+  else if (m.k === 'dc' && g.dc) [odd, by] = [{ '1X': g.dc.hx, X2: g.dc.xa, 12: g.dc.ha }[o], g.dc.by];
+  else if (m.k === 'gt' && g.gt && Math.abs(+o.slice(1) - g.gt.line) < .01) [odd, by] = [o[0] === 'o' ? g.gt.over : g.gt.under, g.gt.by];
+  else if (m.isP && m.st === 'g' && o === 'o0.5') [odd, by] = [scorerOdd(g, m.pid), 'Bet365'];
+  return odd > 1 ? { odd, by } : null;
+}
+// casas de las que hay cuotas en este partido, para los textos («Bet365» o «Bet365 y DraftKings»)
+const booksOf = g => !g ? [] : [...new Set([g.res?.by, g.dc?.by, g.gt?.by, g.sc ? 'Bet365' : null].filter(Boolean))];
 // partidos jugados de cada jugador esta temporada en las competiciones cargadas, del más reciente al más antiguo
 let PAI = { key: null };
 function pIdx() {
@@ -1719,8 +1750,8 @@ function slipItems() {
     const m = mkOf(b.m), A = TT(b.h), B = TT(b.a), key = slipKey(b);
     if (!m || !C[b.lg]) return { b, key, A, B, m, miss: true };
     const p = betP(betCtx(b.lg, b.h, b.a, true), m, b.o), est = p == null ? null : oddOf(m, p), q = qOf(b.q);
-    const nx = C[b.lg].next.find(n => n.h === b.h && n.a === b.a);
-    return { b, key, A, B, m, p, est, fair: p == null ? null : 1 / p, q, odd: q ?? est, lab: betOpts(m, A, B).find(o => o[0] === b.o)?.[1] ?? b.o,
+    const nx = fxOf(b.lg, b.h, b.a), ro = realOdd(oddsOf(b.lg, b.h, b.a), m, b.o), real = ro?.odd ?? null;
+    return { b, key, A, B, m, p, est, real, by: ro?.by, fair: p == null ? null : 1 / p, q, odd: q ?? real ?? est, lab: betOpts(m, A, B).find(o => o[0] === b.o)?.[1] ?? b.o,
       when: [C[b.lg].short, nx ? ndt(nx) : ''].filter(Boolean).join(' · ') };
   });
 }
@@ -1749,7 +1780,7 @@ function slipCard() {
     return `<li class="sli"><div class="slt"><small class="mut">${esc(x.when)}</small><b>${esc(x.A.n)} - ${esc(x.B.n)}</b><span>${esc(mName(x.m, x.A, x.B))}: <b>${esc(x.lab)}</b></span>
       <small class="mut">${x.p == null ? 'Sin datos para calcularla' : `Probabilidad ${pTxt(x.p)} · cuota justa ${f2(x.fair)}`}</small>
       <span class="sv" data-sv="${esc(x.key)}">${val ? '<em class="val">Tu cuota paga más que la justa: tiene valor</em>' : ''}</span></div>
-      <div class="slq"><label><span>Cuota</span><input type="text" inputmode="decimal" data-sq="${esc(x.key)}" value="${esc(x.b.q ?? '')}" placeholder="${x.est == null ? '' : f2(x.est)}" aria-label="${esc(`Cuota de ${x.lab}; si la dejas vacía se usa la aproximada, ${x.est == null ? 'sin datos' : f2(x.est)}`)}"></label>
+      <div class="slq"><label><span>Cuota${x.real != null && x.b.q == null ? ' (casa)' : ''}</span><input type="text" inputmode="decimal" data-sq="${esc(x.key)}" value="${esc(x.b.q ?? '')}" placeholder="${(x.real ?? x.est) == null ? '' : f2(x.real ?? x.est)}" aria-label="${esc(`Cuota de ${x.lab}; si la dejas vacía se usa la ${x.real != null ? `de ${x.by}` : 'aproximada'}, ${(x.real ?? x.est) == null ? 'sin datos' : f2(x.real ?? x.est)}`)}"></label>
       <button type="button" class="x" data-srm="${esc(x.key)}" aria-label="${esc(`Quitar ${x.lab} de ${x.A.n} - ${x.B.n}`)}">${ICON.x}</button></div></li>`;
   };
   return `<aside class="card slip" id="boleto">${head}
@@ -1758,7 +1789,7 @@ function slipCard() {
     <ol class="sl">${it.map(li).join('')}</ol>
     <label class="stk2"><span>${S.bm === 'c' ? 'Importe' : 'Importe por apuesta'}</span><input type="text" inputmode="decimal" id="bstake" value="${esc(String(S.bs ?? ''))}"><b>€</b></label>
     <div id="stot" class="stot" aria-live="polite">${slipTotals(it)}</div>
-    <p class="mut snote">Si escribes la cuota de tu casa, se usa esa; si no, la aproximada (la gris).</p>
+    <p class="mut snote">Si escribes la cuota de tu casa, se usa esa; si no, la de ${it.some(x => x.real != null) ? 'la casa (o, si no la da, la aproximada)' : 'nuestro cálculo (la gris)'}.</p>
     ${cbSaveBox(it)}</aside>`;
 }
 function vBets(L) {
@@ -1766,10 +1797,12 @@ function vBets(L) {
   if (L.teams.length < 2 || S.ab[L.id].length < 2) { app.innerHTML = `<section class="green"><div class="wrap">${eyebrow(L)}<h1>Apuestas</h1>${modeTabs('m')}</div></section><div class="wrap sec"><p class="empty">Todavía no hay equipos en esta competición.</p></div>${slipCard()}`; return; }
   const [ca, cb] = S.ab[L.id], A = TT(ca), B = TT(cb), cF = betCtx(L.id, ca, cb, true), c = betCtx(L.id, ca, cb), tab = BT.some(t => t[0] === S.bt) ? S.bt : 'main';
   const inSlip = new Set(S.slip.map(slipKey)), few = Math.min(c.la.length, c.lb.length);
-  // cada botón: la cuota (fija) y el porcentaje de veces que pasó en los partidos elegidos arriba
+  const gO = oddsOf(L.id, ca, cb), books = booksOf(gO);   // cuotas reales de la casa para este partido, si las hay
+  // cada botón: la cuota (la de la casa si la da; si no, la aproximada, que es fija) y el porcentaje de veces que pasó
   const btn = (m, o, lab, short) => {
     const p = betP(cF, m, o), h = histP(c, m, o), key = [L.id, ca, cb, m.k, o].join('|');
-    return `<button type="button" class="bo" data-bet="${esc(key)}" aria-pressed="${inSlip.has(key)}" ${p == null ? 'disabled' : ''} aria-label="${esc(`${mName(m, A, B)}: ${lab}. ${p == null ? 'Sin datos' : `Cuota aproximada ${f2(oddOf(m, p))}`}${h == null ? '' : `. Se dio en el ${pTxt(h)} de los partidos elegidos`}`)}"><span>${esc(short ?? lab)}</span><b class="num">${p == null ? '—' : f2(oddOf(m, p))}</b><small>${h == null ? '' : pTxt(h)}</small></button>`;
+    const ro = realOdd(gO, m, o), odd = ro?.odd ?? (p == null ? null : oddOf(m, p));
+    return `<button type="button" class="bo${ro ? ' real' : ''}" data-bet="${esc(key)}" aria-pressed="${inSlip.has(key)}" ${odd == null ? 'disabled' : ''} aria-label="${esc(`${mName(m, A, B)}: ${lab}. ${odd == null ? 'Sin datos' : `${ro ? `Cuota de ${ro.by}` : 'Cuota aproximada'} ${f2(odd)}`}${h == null ? '' : `. Se dio en el ${pTxt(h)} de los partidos elegidos`}`)}"><span>${esc(short ?? lab)}</span><b class="num">${odd == null ? '—' : f2(odd)}</b><small>${ro ? 'casa' : h == null ? '' : pTxt(h)}</small></button>`;
   };
   const cards = tab === 'jug' ? playersTab(L, cF, A, B, btn) : BM.filter(m => m.t === tab).map(m => `<article class="card bmk"><h3>${esc(mName(m, A, B))}</h3>${m.th
     ? m.th.map(x => `<div class="bou"><span class="bl num">${f1(x)}</span>${btn(m, 'o' + x, `Más de ${f1(x)}`, 'Más')}${btn(m, 'u' + x, `Menos de ${f1(x)}`, 'Menos')}</div>`).join('')
@@ -1784,7 +1817,8 @@ function vBets(L) {
      <label class="fld"><span>Equipo B</span><select id="selB">${tOpts(L, cb)}</select></label></div>
     <div class="ctrls">${seg('bn', [[5, 'Últimos 5'], [10, 'Últimos 10'], [0, 'Temporada']], S.bn, 'Partidos con los que se calcula', 'k')}
      ${seg('bv', [['all', 'Casa y fuera'], ['split', `${esc(A.ab)} en casa · ${esc(B.ab)} fuera`]], S.bv, 'Campo', 'k')}${segCs(L)}</div>
-    <p class="atn">Cada botón tiene la <b>cuota aproximada</b>, que es fija (se calcula siempre igual, con la fuerza de cada equipo y sus últimos partidos, y no cambia con estos botones), y al lado el <b>porcentaje</b> de partidos en que se dio en ${win}${scopeOf(L) === 'all' ? ' en todas sus competiciones' : ` en ${esc(L.short)}`}${S.bv === 'split' ? ` (${esc(A.ab)} en casa y ${esc(B.ab)} fuera)` : ''}, la media de los dos equipos. Las cuotas son una estimación, no las de una casa de apuestas.</p>
+    ${books.length ? `<p class="atn">Este partido tiene <b>cuotas reales de ${yJoin(books.map(esc))}</b> (marcadas «casa»): resultado, doble oportunidad, goles y quién marca. Son las que ves en esos botones. En lo demás, la cuota es la <b>aproximada</b> de nuestro cálculo.</p>` : ''}
+    <p class="atn">${books.length ? 'El resto de botones tiene' : 'Cada botón tiene'} la <b>cuota aproximada</b>, que es fija (se calcula siempre igual, con la fuerza de cada equipo y sus últimos partidos, y no cambia con estos botones), y al lado el <b>porcentaje</b> de partidos en que se dio en ${win}${scopeOf(L) === 'all' ? ' en todas sus competiciones' : ` en ${esc(L.short)}`}${S.bv === 'split' ? ` (${esc(A.ab)} en casa y ${esc(B.ab)} fuera)` : ''}, la media de los dos equipos. Las cuotas son una estimación, no las de una casa de apuestas.</p>
   </div></section>
   <section class="wrap sec"><div class="bgrid"><div class="bmain">
     ${few < 4 ? `<p class="swarn">${esc(c.la.length < c.lb.length ? A.n : B.n)} solo tiene ${plural(few, 'partido')} con estos filtros: los porcentajes salen de muy pocos partidos.</p>` : ''}
@@ -1795,6 +1829,7 @@ function vBets(L) {
     <p><b>Resultado y goles.</b> Se calculan los goles que se espera que marque cada equipo y, con ellos, la probabilidad de cada marcador (1-0, 1-1, 2-1…). Los goles esperados salen sobre todo (tres cuartas partes) de la fuerza de cada equipo en ${esc(L.short)} durante el último año, teniendo en cuenta contra quién jugó: ganar al líder vale más que ganar al último. El resto sale de sus 10 últimos partidos. Comparado con las cuotas de una casa de apuestas grande en 105 partidos, se queda a unos 4 puntos de su probabilidad.</p>
     <p><b>Córners, tarjetas, faltas, tiros y penaltis.</b> Igual: cuántos saca o hace cada equipo y cuántos concede, teniendo en cuenta contra quién jugó y con los partidos recientes pesando más. En los totales del partido (sobre todo córners, córners y amarillas de la 1ª parte y penaltis) se acerca bastante a lo normal en la liga: probado con 3.304 partidos ya jugados de 8 ligas (con los datos de antes de cada uno), el total cambia mucho menos de un partido a otro de lo que dice la fuerza de cada equipo, porque el que domina saca más córners y el otro menos.</p>
     <p><b>Jugadores.</b> Se mira lo que hace cada jugador por minuto en sus últimos ${PWIN} partidos jugados (suavizado con lo normal en su posición), con los minutos que suele jugar (unos días juega el partido entero y otros sale al final) y, en goles, asistencias y tiros, con lo que concede el rival. Revisado con 26.865 partidos de jugadores ya jugados de 8 ligas: las probabilidades salen como luego pasan. En amarillas y faltas cuenta poco el jugador y mucho lo normal: un jugador con varias amarillas no ve otra tanto como parece.</p>
+    <p><b>Cuotas de la casa.</b> Cuando ESPN publica las de Bet365 (o, si no, las de DraftKings) de un partido, en el resultado, la doble oportunidad, los goles (en la línea que da la casa) y «marca gol» se usan esas, marcadas «casa». Se actualizan dos veces al día, así que en tu casa pueden haber cambiado un poco.</p>
     <p>La <b>cuota justa</b> es 100 entre la probabilidad (un 50% es una cuota de 2,00). Las casas se quedan un margen, así que la <b>cuota aproximada</b> que ves es la justa con el margen que suelen poner (lo que se quedan DraftKings y Bet365 en cada mercado): a la probabilidad se le suman de 3,5 a 5 puntos en las apuestas de dos opciones (más o menos, sí o no; un 50% sale a entre 1,82 y 1,87) y unos 2,5 en las de tres (resultado, quién saca más córners). En las de jugadores las casas se quedan mucho más, y aquí también: 5 o 6 puntos en gol, asistencia y tarjeta, y en tiros, tiros a puerta y faltas hasta 14, 17 y 22 puntos en las más dudosas (1 o más tiros al 53% paga 1,48). Como en las casas, el margen pesa más en las cuotas altas. En lo muy improbable se suma menos (en las de equipos, como mucho otro tanto: un 1% paga 50; en las de jugadores, entre 33 y 40). Si en tu casa pagan más que la justa, la apuesta tiene valor.</p></details>
     <button type="button" class="more ato" data-nxc="${esc(ca)}|${esc(cb)}">${ICON.bars}Ver las estadísticas de este partido en Analizar</button>
   </div>${slipCard()}</div></section>
@@ -1845,11 +1880,12 @@ function genCands(fx, o) {
   const out = [];
   for (const f of fx) {
     const L = C[f.lg], cf = betCtx(f.lg, f.h, f.a, true), ch = betCtx(f.lg, f.h, f.a, false); if (!L || !cf || !ch) continue;
-    const A = TT(f.h), B = TT(f.a), g = gkey(f);
+    const A = TT(f.h), B = TT(f.a), g = gkey(f), gO = oddsOf(f.lg, f.h, f.a);
     const add1 = (m, ov, who, lab) => {
       const h = histP(ch, m, ov); if (h == null || h < o.pct - 1e-9) return;
       const p = betP(cf, m, ov); if (p == null || p > GMAX) return;
-      out.push({ f, m, o: ov, p, h, who, lab });
+      const ro = realOdd(gO, m, ov);
+      out.push({ f, m, o: ov, p, h, who, lab, odd: ro?.odd ?? oddOf(m, p), real: !!ro });
     };
     // resultado y doble oportunidad cuentan como el mismo mercado (en el boleto solo cabe una de las dos)
     for (const m of BM) for (const [ov, t] of betOpts(m, A, B)) add1(m, ov, g + '|' + (m.k === 'dc' ? 'res' : m.k), `${mName(m, A, B)}: ${t}`);
@@ -1867,7 +1903,8 @@ function genCands(fx, o) {
 // n apuestas, las de cuota más alta, repartidas entre los partidos: una por estadística de cada jugador y por mercado y,
 // mientras se pueda, pocas por partido. En la lista, las de cuota más alta arriba.
 function genPick(cands, n, type) {
-  const byQ = (a, b) => oddOf(b.m, b.p) - oddOf(a.m, a.p) || b.h - a.h, l = cands.filter(z => type === 'all' || (type === 'p') === !!z.m.isP).sort(byQ);
+  const qz = z => z.odd ?? oddOf(z.m, z.p);
+  const byQ = (a, b) => qz(b) - qz(a) || b.h - a.h, l = cands.filter(z => type === 'all' || (type === 'p') === !!z.m.isP).sort(byQ);
   const games = new Set(l.map(z => gkey(z.f))).size, capG = Math.max(2, Math.ceil(n / Math.max(1, games)));
   const out = [], used = new Set(), perG = {};
   for (const lim of [capG, 99]) for (const z of l) {
@@ -1962,14 +1999,14 @@ function vGen(L) {
     const head = `<div class="hd"><div><h2>${GEN.length ? plural(GEN.length, 'apuesta') : 'Sin apuestas'} · ${esc(dTxt)}</h2>
       <p class="mut">${plural(gm.length, 'partido')}${mL ? ` de ${yJoin(G.lgs.map(id => esc(C[id].short)))}` : ` de ${esc(C[G.lgs[0]].short)}`}, ${+t0 === +t1 ? `a las ${hhmm(t0)}` : same ? `de las ${hhmm(t0)} a las ${hhmm(t1)}` : `del ${dsh(t0)}, ${hhmm(t0)}, al ${dsh(t1)}, ${hhmm(t1)}`} (hora de aquí). Todas se dieron en al menos un ${S.gp}% de ${wTxt}, el mismo porcentaje que en «Por partido». Primero, las que más pagan.</p></div>
       ${GEN.length ? `<div class="gact"><button type="button" class="more sm" data-gcopy>Copiar la lista</button><button type="button" class="more sm" data-gall>Añadir todas al boleto</button>${S.gx.length ? '<button type="button" class="more sm" data-greset>Volver a la lista de antes de cambiar</button>' : ''}</div>` : ''}</div>
-      ${GEN.length ? '<p class="gapx">Las cuotas son una aproximación de lo que suelen pagar las casas de apuestas. En la tuya pueden ser algo distintas.</p>' : ''}`;
+      ${GEN.length ? `<p class="gapx">${GEN.some(z => z.real) ? 'Las marcadas «casa» son las cuotas reales de la casa; las demás, una aproximación de lo que suelen pagar.' : 'Las cuotas son una aproximación de lo que suelen pagar las casas de apuestas.'} En la tuya pueden ser algo distintas.</p>` : ''}`;
     const tips = [S.gp > 60 ? 'un porcentaje más bajo' : '', G.some || G.days.length < G.sl.length ? 'más partidos o días' : '', G.lgs.length < G.av.length ? 'más competiciones' : '', S.gt !== 'all' ? '«Todo»' : '', S.gou !== 'all' ? '«Todas» en «Más o menos»' : '', S.bv === 'split' ? '«Casa y fuera»' : ''].filter(Boolean);
     list = head + (GEN.length ? `<ol class="gl">${GEN.map((z, i) => {
       const key = genKey(z), H = TT(z.f.h), A = TT(z.f.a);
       return `<li><span class="gn num">${i + 1}</span><div class="gt"><b>${esc(z.lab)}</b>
         <small><span class="tn">${badge(H, 16)}${esc(H.ab)} - ${esc(A.ab)}${badge(A, 16)}</span> · ${mL ? esc(C[z.f.lg].short) + ' · ' : ''}${esc(ndt(z.f))}</small>
         <span class="gh"><em>${esc(genHit(z))}</em><span>${z.m.isP ? 'en sus partidos' : 'media de los dos equipos'}</span></span></div>
-        <div class="gbtn"><button type="button" class="bo" data-bet="${esc(key)}" aria-pressed="${inSlip.has(key)}" aria-label="${esc(`${z.lab}, ${H.n} - ${A.n}. Cuota aproximada ${f2(oddOf(z.m, z.p))}. ${inSlip.has(key) ? 'Quitar del' : 'Añadir al'} boleto`)}"><span>${inSlip.has(key) ? 'En el boleto' : 'Añadir'}</span><b class="num">${f2(oddOf(z.m, z.p))}</b></button>
+        <div class="gbtn"><button type="button" class="bo${z.real ? ' real' : ''}" data-bet="${esc(key)}" aria-pressed="${inSlip.has(key)}" aria-label="${esc(`${z.lab}, ${H.n} - ${A.n}. ${z.real ? 'Cuota de la casa' : 'Cuota aproximada'} ${f2(z.odd ?? oddOf(z.m, z.p))}. ${inSlip.has(key) ? 'Quitar del' : 'Añadir al'} boleto`)}"><span>${inSlip.has(key) ? 'En el boleto' : 'Añadir'}</span><b class="num">${f2(z.odd ?? oddOf(z.m, z.p))}</b>${z.real ? '<small>casa</small>' : ''}</button>
         <button type="button" class="gsw" data-gsw="${esc(z.who)}" data-gi="${i}" aria-label="${esc(`Cambiar ${z.lab} por la siguiente de cuota más alta`)}">${ICON.swap}<span>Cambiar</span></button>
         <button type="button" class="gsw" data-gan="${esc(key)}" aria-label="${esc(`Ver ${z.lab}, ${H.n} - ${A.n}, en Analizar`)}">${ICON.bars}<span>Analizar</span></button></div></li>`;
     }).join('')}</ol>${GEN.length < S.gn ? `<p class="mut snote">${S.gx.length ? `Has cambiado ${plural(S.gx.length, 'apuesta')}. ` : ''}Solo hay ${plural(GEN.length, 'apuesta')} que lleguen al ${S.gp}%${tips.length ? `. Para que salgan más, prueba con ${yJoin(tips).replace(/ y ([^y]*)$/, ' o $1')}` : ''}.</p>` : ''}`
@@ -2575,7 +2612,7 @@ D.addEventListener('click', e => {
     go(); return;
   }
   if ('gcopy' in d) {
-    const txt = GEN.map((z, i) => `${i + 1}. ${TT(z.f.h).n} - ${TT(z.f.a).n} (${C[z.f.lg]?.short}, ${ndt(z.f)}): ${z.lab} · ${genHit(z)} · cuota aprox. ${f2(oddOf(z.m, z.p))}`).join('\n');
+    const txt = GEN.map((z, i) => `${i + 1}. ${TT(z.f.h).n} - ${TT(z.f.a).n} (${C[z.f.lg]?.short}, ${ndt(z.f)}): ${z.lab} · ${genHit(z)} · ${z.real ? 'cuota casa' : 'cuota aprox.'} ${f2(z.odd ?? oddOf(z.m, z.p))}`).join('\n');
     const done = ok => { b.textContent = ok ? 'Copiada' : 'No se ha podido copiar'; setTimeout(() => { b.textContent = 'Copiar la lista'; }, 2000); };
     (navigator.clipboard?.writeText(txt) ?? Promise.reject()).then(() => done(true), () => done(false));
     return;
