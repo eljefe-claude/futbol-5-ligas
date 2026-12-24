@@ -1591,7 +1591,9 @@ function pProb(c, m, o) {
 // lo que hizo el jugador en sus últimos partidos jugados elegidos arriba (con su equipo)
 function pHist(c, m, o) {
   const ap = papps(c.L, m.pid, m.side === 'A' ? c.h : c.a, c.sc), l = S.bn ? ap.slice(0, S.bn) : ap;
-  return l.length ? l.filter(z => (z.l[PIX[m.st]] || 0) > +o.slice(1)).length / l.length : null;
+  if (!l.length) return null;
+  const ov = l.filter(z => (z.l[PIX[m.st]] || 0) > +o.slice(1)).length / l.length;
+  return o[0] === 'u' ? 1 - ov : ov;
 }
 function betPlayers(L, t, sc) {
   const { idx } = pIdx(), last5 = new Set(pick(L, t, 5, 'all', sc).map(x => x.m.id)), out = [];
