@@ -1179,9 +1179,18 @@ function pModel(c, m) {
   const rate = (tot + PK * prior) / (min + PK) * oppF(opp, z), mm = ap.slice(0, PMIN);
   return { rate, mm, mu: rate * avg(mm.map(o => o.l[2])), r: z.r, ap };
 }
+// Puntos y P+R+A: la varianza crece como PPHI veces la media (con r fijo, a las figuras les daba demasiados partidos
+// flojos: en sus líneas por debajo de lo normal el cálculo decía 79% y pasó un 90%) y se mezcla un PLAM (30%) de lo que
+// pasó en sus 10 últimos partidos con el equipo (el cálculo tardaba en ver las rachas: decía 68% y pasó un 79%).
+// Probado con 5.687 actuaciones de esta temporada, cada una con los datos de antes: ahora dice 87% en las figuras y 79%
+// en las rachas, y en general acierta más (logloss 0,4368 → 0,4295 en puntos y 0,4572 → 0,4515 en P+R+A). En rebotes,
+// asistencias y triples el cálculo de siempre ya era el mejor.
+const PPHI = { pts: 2.5, pra: 2.5 }, PLAM = { pts: .3, pra: .3 };
 function pProb(c, m, o) {
   const M = pModel(c, m); if (!M) return null;
-  const th = Math.floor(+o.slice(1)), ov = avg(M.mm.map(z => nbOver(M.rate * z.l[2], th, M.r)));
+  const x = +o.slice(1), th = Math.floor(x), phi = PPHI[m.st], lam = PLAM[m.st];
+  let ov = avg(M.mm.map(z => { const mu = M.rate * z.l[2]; return nbOver(mu, th, phi ? mu / (phi - 1) : M.r); }));
+  if (lam) { const l10 = M.ap.slice(0, 10), h = l10.filter(z => PV[m.st](z.l) > x).length; ov = (1 - lam) * ov + lam * (h + 1) / (l10.length + 2); }
   return Math.min(.99, Math.max(.01, o[0] === 'o' ? ov : 1 - ov));
 }
 // líneas de un jugador: la del medio, cerca de lo que se espera que haga, y una por debajo y otra por encima
@@ -1216,7 +1225,7 @@ function playersTab(c, A, B, btn) {
   return `<div class="chips pbm" role="group" aria-label="Apuesta de jugador">${PBM.map(x => `<button type="button" class="chip" data-k="bpm" data-v="${x.k}" aria-pressed="${x.k === z.k}">${x.n}</button>`).join('')}</div>
     <div class="bpcols">${col('A', c.h, A)}${col('B', c.a, B)}</div>
     <button type="button" class="more sm" data-bpx aria-pressed="${!!S.bpx}">${S.bpx ? 'Ver solo los habituales' : 'Ver todos los jugadores'}</button>
-    <p class="mut snote">Junto a cada jugador, lo que se espera que haga. Sus líneas se colocan alrededor de eso: la del medio es la más pareja. La cuota sale de sus últimos ${PWIN} partidos jugados esta temporada (mínimo 3), los minutos que suele jugar y lo que concede el rival; no cambia con los botones de arriba. El porcentaje es lo que hizo en ${S.bn ? `sus últimos ${S.bn} partidos jugados` : 'sus partidos de esta temporada'}. Se calcula suponiendo que juega: en las casas, si el jugador no juega, la apuesta normalmente se anula.</p>`;
+    <p class="mut snote">Junto a cada jugador, lo que se espera que haga. Sus líneas se colocan alrededor de eso: la del medio es la más pareja. La cuota sale de sus últimos ${PWIN} partidos jugados esta temporada (mínimo 3), los minutos que suele jugar y lo que concede el rival (en puntos y en puntos + rebotes + asistencias, también un 30% de lo que hizo en sus 10 últimos); no cambia con los botones de arriba. El porcentaje es lo que hizo en ${S.bn ? `sus últimos ${S.bn} partidos jugados` : 'sus partidos de esta temporada'}. Se calcula suponiendo que juega: en las casas, si el jugador no juega, la apuesta normalmente se anula.</p>`;
 }
 function slipItems() {
   return S.slip.map(b => {
@@ -1273,8 +1282,8 @@ function slipCard() {
 // «Casa y fuera»): [sin revisar | revisando][Todo, Jugadores, Equipos][porcentaje] = [últimos 5, últimos 10, temporada].
 // Solo con lo que pasó, las que más pagan suelen ser rachas y aciertan bastante menos de lo que dice su porcentaje.
 const GMAX = .96, GPCT = [60, 70, 80, 90, 100];
-const GBT = [{ all: { 60: [25, 38, 43], 70: [35, 46, 52], 80: [36, 52, 70], 90: [53, 68, 76], 100: [55, 76, 83] }, p: { 60: [24, 40, 46], 70: [37, 46, 52], 80: [37, 55, 70], 90: [56, 70, 76], 100: [56, 76, 83] }, t: { 60: [41, 44, 51], 70: [45, 53, 68], 80: [55, 61, 78], 90: [63, 78, 95], 100: [73, null, null] } },
-  { all: { 60: [61, 61, 67], 70: [73, 71, 76], 80: [81, 82, 82], 90: [93, 92, 91], 100: [93, 93, 91] }, p: { 60: [62, 66, 70], 70: [72, 72, 77], 80: [81, 82, 82], 90: [93, 91, 91], 100: [93, 92, 91] }, t: { 60: [64, 63, 67], 70: [73, 70, 76], 80: [95, 95, 95], 90: [97, 97, 98], 100: [97, null, null] } }];
+const GBT = [{ all: { 60: [23, 38, 42], 70: [34, 44, 47], 80: [36, 46, 65], 90: [51, 64, 76], 100: [51, 76, 85] }, p: { 60: [23, 40, 44], 70: [37, 43, 46], 80: [37, 48, 64], 90: [53, 66, 76], 100: [53, 77, 85] }, t: { 60: [41, 44, 51], 70: [45, 53, 68], 80: [55, 61, 78], 90: [63, 78, 95], 100: [73, null, null] } },
+  { all: { 60: [61, 61, 66], 70: [74, 73, 77], 80: [79, 79, 82], 90: [94, 92, 92], 100: [94, 93, 92] }, p: { 60: [56, 63, 64], 70: [72, 73, 74], 80: [79, 79, 83], 90: [94, 92, 91], 100: [94, 93, 92] }, t: { 60: [64, 63, 67], 70: [73, 70, 76], 80: [95, 95, 95], 90: [97, 97, 98], 100: [97, null, null] } }];
 const gbt = (chk, type, pct, bn) => GBT[chk]?.[type]?.[pct]?.[bn === 5 ? 0 : bn === 10 ? 1 : 2] ?? null;
 const modeTabs = bx => `<div class="atabs" role="group" aria-label="Apuestas">${[['m', ICON.ticket, 'Por partido', 'Las cuotas de un partido'], ['g', ICON.pct, 'Generador', 'Apuestas sueltas por porcentaje']].map(([v, ic, t, x]) =>
   `<button type="button" data-k="bx" data-v="${v}" aria-pressed="${bx === v}">${ic}<span><b>${t}</b><small>${x}</small></span></button>`).join('')}</div>`;
@@ -1444,7 +1453,7 @@ function vBets() {
     <p><b>Ganador y puntos.</b> Se calculan los puntos que se espera que haga cada equipo con su fuerza en ataque y en defensa (cuánto mete y cuánto encaja, teniendo en cuenta contra quién jugó, con los partidos recientes pesando más), la ventaja de jugar en casa y si juega dos días seguidos. De ahí sale la probabilidad de cada resultado, de cada hándicap y de cada total, también de la 1ª mitad y del 1er cuarto. Comparado con las cuotas de una casa de apuestas grande en 1.464 partidos, el hándicap se queda a unos 3 puntos del suyo y el total de puntos, a unos 4. Las líneas se colocan alrededor de lo esperado, como hacen las casas: la del medio es la más pareja.</p>
     <p><b>Mitades y cuartos.</b> Los puntos que se esperan del partido se reparten entre las mitades y los cuartos como lo hacen en la NBA (cada cuarto, alrededor de un 25%), y de ahí sale la probabilidad de cada resultado, hándicap y total. Probado con 1.464 partidos ya jugados (con los datos de antes de cada uno): en todas las mitades y todos los cuartos acierta más que contar lo que pasó en los 10 últimos partidos de cada equipo. La 2ª mitad cuenta la prórroga y el 4º cuarto no, como en las casas de apuestas.</p>
     <p><b>Rebotes, asistencias, triples, robos y tapones.</b> Igual: cuántos hace cada equipo y cuántos concede, teniendo en cuenta contra quién jugó. Probado con unos 1.400 partidos ya jugados (con los datos de antes de cada uno): acierta más que contar en cuántos de los 10 últimos partidos pasó.</p>
-    <p><b>Jugadores.</b> Se mira lo que hace cada jugador por minuto en sus últimos ${PWIN} partidos (suavizado con lo normal en su posición), con los minutos que suele jugar y con lo que concede el rival. Probado con unos 17.000 partidos de jugadores ya jugados: acierta más que contar en cuántos partidos lo hizo.</p>
+    <p><b>Jugadores.</b> Se mira lo que hace cada jugador por minuto en sus últimos ${PWIN} partidos (suavizado con lo normal en su posición), con los minutos que suele jugar y con lo que concede el rival. Probado con unos 17.000 partidos de jugadores ya jugados: acierta más que contar en cuántos partidos lo hizo. En puntos y en puntos + rebotes + asistencias se mezcla además un 30% de lo que hizo en sus 10 últimos partidos y se tiene en cuenta que las figuras son más regulares: antes, en sus líneas por debajo de lo normal, el cálculo decía 79% y pasó un 90%, y sus cuotas salían más altas que las de las casas.</p>
     <p><b>Lo que no sabe:</b> si una estrella está lesionada o descansa ese día. Las casas sí lo tienen en cuenta, así que mira las bajas antes de apostar.</p>
     <p>La <b>cuota justa</b> es 100 entre la probabilidad (un 50% es una cuota de 2,00). Las casas se quedan un margen, así que la <b>cuota aproximada</b> que ves es la justa con un 6% menos: es la que más se parece a la de una casa. Si en tu casa pagan más que la justa, la apuesta tiene valor.</p></details>
     <button type="button" class="more ato" data-nxc="${esc(ca)}|${esc(cb)}">${ICON.bars}Ver las estadísticas de este partido en Analizar</button>
