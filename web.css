@@ -518,6 +518,10 @@ dialog::backdrop{background:rgba(0,0,0,.55)}
 .bo[aria-pressed=true]{background:var(--hi);border-color:var(--hi);color:var(--hink)}
 .bo[aria-pressed=true] b,.bo[aria-pressed=true] small{color:inherit}
 .bo:disabled{opacity:.5;cursor:default}
+/* cuota real de la casa (DraftKings): se distingue de la aproximada */
+.bo.real{border-color:rgba(56,189,248,.55)}
+.bo.real small{color:var(--hi);font-weight:600}
+.bo.real[aria-pressed=true] small{color:inherit}
 .slip{position:sticky;top:12px;display:grid;gap:10px;max-height:calc(100vh - 24px);overflow:auto}
 .slip .hd{display:flex;align-items:center;justify-content:space-between;gap:8px}
 .slip h2{display:flex;align-items:center;gap:8px}
