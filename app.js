@@ -600,10 +600,12 @@ function b365Odds(sum, m){
     return null;
   };
   rows.forEach(r => { r.p = pOf(r.tag); });
-  // goleadores (Bet365 publica los tres mercados de jugador)
+  // jugadores: Bet365 publica goleador en cualquier momento, primer goleador y último goleador
   const pg = b.bettingOdds?.playerOdds ?? {};
-  const scorers = (key, n) => (pg[key] ?? []).filter(x => x.value).map(x => ({ name: x.player, odd: fracToDec(x.value) })).sort((a, b) => a.odd - b.odd).slice(0, n);
-  return { provider: b.provider?.name ?? 'Bet365', rows, any: scorers('preMatchAnyTimeGoalScorer', 6), first: scorers('preMatchFirstGoalScorer', 5) };
+  const scorers = key => (pg[key] ?? []).filter(x => x.value).map(x => ({ name: x.player, odd: fracToDec(x.value) }))
+    .filter(x => x.odd != null).sort((a, b) => a.odd - b.odd);
+  return { provider: b.provider?.name ?? 'Bet365', rows,
+    any: scorers('preMatchAnyTimeGoalScorer'), first: scorers('preMatchFirstGoalScorer'), last: scorers('preMatchLastGoalScorer') };
 }
 // pinta el bloque de cuotas en la ficha del partido
 function renderOdds(sum){
@@ -614,11 +616,14 @@ function renderOdds(sum){
     return;
   }
   const row = r => `<div class="orow"><span>${esc(r.lab)}</span><b class="num">${f2(r.odd)}</b><small>${r.p == null ? '' : Math.round(r.p * 100) + '%'}</small></div>`;
+  const pRow = x => `<div class="orow"><span>${esc(x.name)}</span><b class="num">${f2(x.odd)}</b><small>${Math.round(100 / x.odd)}%</small></div>`;
+  const players = (title, arr) => arr.length ? `<h4 class="odds-h2">${title} <span class="mut">(${arr.length})</span></h4><div class="ogrid">${arr.map(pRow).join('')}</div>` : '';
   box.innerHTML = `<h3 class="odds-h">Cuotas de ${esc(o.provider)}</h3>
     <p class="sub">Cuotas reales de la casa, tal como las publica ESPN. El porcentaje es la probabilidad que dan quitando su margen.</p>
     <div class="ogrid">${o.rows.map(row).join('')}</div>
-    ${o.any.length ? `<h4 class="odds-h2">Goleador en cualquier momento</h4><div class="ogrid">${o.any.map(x => `<div class="orow"><span>${esc(x.name)}</span><b class="num">${f2(x.odd)}</b></div>`).join('')}</div>` : ''}
-    ${o.first.length ? `<h4 class="odds-h2">Primer goleador</h4><div class="ogrid">${o.first.map(x => `<div class="orow"><span>${esc(x.name)}</span><b class="num">${f2(x.odd)}</b></div>`).join('')}</div>` : ''}`;
+    ${players('Goleador en cualquier momento', o.any)}
+    ${players('Primer goleador', o.first)}
+    ${players('Último goleador', o.last)}`;
 }
 
 /* alineaciones y stats individuales desde el summary */
