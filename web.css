@@ -653,10 +653,10 @@ section.home p.hsub{margin:8px 0 0;color:var(--mut);font-size:16px}
 .gopt>span{font-size:12.5px;font-weight:600;opacity:.85}
 .gopt .seg button{display:inline-flex;align-items:center;gap:6px}
 .gopt .seg button small{font-size:11px;opacity:.7;font-weight:500}
-.ggames{gap:6px}
+.ggames,.gstats{gap:6px}
 .gchip{display:inline-flex;align-items:center;gap:5px;padding:0 8px}
 .gchip small{font-size:11px;color:var(--mut);margin-left:2px}
-.ggames .chip[aria-pressed=true]{background:var(--acc);border-color:var(--acc);color:#13241a}
+.ggames .chip[aria-pressed=true],.gstats .chip[aria-pressed=true]{background:var(--acc);border-color:var(--acc);color:#13241a}
 .ggames .chip[aria-pressed=true] small{color:#13241a;opacity:.8}
 .gtab{border-collapse:collapse;margin:4px 0 6px;font-size:13.5px}
 .gtab th,.gtab td{padding:5px 14px 5px 0;text-align:left;border-bottom:1px solid var(--line)}

@@ -1,0 +1,51 @@
+name: Actualizar cuotas
+
+# Las casas publican las cuotas de jugadores, mitades y cuartos de la NBA el mismo día del partido, y las de fútbol
+# cambian a lo largo del día: aquí solo se bajan las cuotas, varias veces al día (los datos, en update-data.yml).
+on:
+  schedule:
+    # 12:35, 16:35, 20:35 y 23:35 UTC (13:35, 17:35, 21:35 y 00:35 en España en invierno)
+    - cron: '35 12 * * *'
+    - cron: '35 16 * * *'
+    - cron: '35 20 * * *'
+    - cron: '35 23 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: update-data
+  cancel-in-progress: false
+
+jobs:
+  odds:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+
+      - name: Cuotas de la casa (NBA y fútbol)
+        continue-on-error: true
+        run: node update-odds.cjs
+
+      - name: Cuotas de jugadores, mitades y cuartos de la NBA (DraftKings)
+        continue-on-error: true
+        run: node update-nba-props.cjs
+
+      - name: Guardar cambios
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "github-actions[bot]@users.noreply.github.com"
+          git add data/odds.json data/odds-fb.json data/nba-props.json
+          if git diff --cached --quiet; then
+            echo "Sin cambios"
+          else
+            git commit -m "cuotas: $(date -u +'%F %H:%M')"
+            git pull --rebase -q origin main
+            git push
+          fi
