@@ -1962,11 +1962,7 @@ function vGen(L) {
     const head = `<div class="hd"><div><h2>${GEN.length ? plural(GEN.length, 'apuesta') : 'Sin apuestas'} · ${esc(dTxt)}</h2>
       <p class="mut">${plural(gm.length, 'partido')}${mL ? ` de ${yJoin(G.lgs.map(id => esc(C[id].short)))}` : ` de ${esc(C[G.lgs[0]].short)}`}, ${+t0 === +t1 ? `a las ${hhmm(t0)}` : same ? `de las ${hhmm(t0)} a las ${hhmm(t1)}` : `del ${dsh(t0)}, ${hhmm(t0)}, al ${dsh(t1)}, ${hhmm(t1)}`} (hora de aquí). Todas se dieron en al menos un ${S.gp}% de ${wTxt}, el mismo porcentaje que en «Por partido». Primero, las que más pagan.</p></div>
       ${GEN.length ? `<div class="gact"><button type="button" class="more sm" data-gcopy>Copiar la lista</button><button type="button" class="more sm" data-gall>Añadir todas al boleto</button>${S.gx.length ? '<button type="button" class="more sm" data-greset>Volver a la lista de antes de cambiar</button>' : ''}</div>` : ''}</div>
-      ${GEN.length ? '<p class="gapx">Las cuotas son una aproximación de lo que suelen pagar las casas de apuestas. En la tuya pueden ser algo distintas.</p>' : ''}
-      ${(() => {
-        const r = gbt(S.gt, S.gp, S.bn, S.gou); if (r == null) return '';
-        return `<p class="gwarn"><b>En la prueba</b> con ${GDAYS} días ya jugados, las que salían con estos ajustes${S.bv === 'split' ? ', pero con «Casa y fuera»,' : ''} acertaron <b>un ${r}%</b>.</p>`;
-      })()}`;
+      ${GEN.length ? '<p class="gapx">Las cuotas son una aproximación de lo que suelen pagar las casas de apuestas. En la tuya pueden ser algo distintas.</p>' : ''}`;
     const tips = [S.gp > 60 ? 'un porcentaje más bajo' : '', G.some || G.days.length < G.sl.length ? 'más partidos o días' : '', G.lgs.length < G.av.length ? 'más competiciones' : '', S.gt !== 'all' ? '«Todo»' : '', S.gou !== 'all' ? '«Todas» en «Más o menos»' : '', S.bv === 'split' ? '«Casa y fuera»' : ''].filter(Boolean);
     list = head + (GEN.length ? `<ol class="gl">${GEN.map((z, i) => {
       const key = genKey(z), H = TT(z.f.h), A = TT(z.f.a);
@@ -1988,7 +1984,7 @@ function vGen(L) {
     <details class="card bhow"><summary>¿Cómo se eligen${GBT ? ' y cuánto aciertan' : ''}?</summary>
     <p>Recorre todos los botones de «Por partido» de los partidos elegidos (resultado, doble oportunidad, goles, ambos marcan, córners, tarjetas, faltas, tiros a puerta, penalti y las apuestas de jugadores) y se queda con los que tienen un porcentaje igual o mayor que el que eliges. <b>El porcentaje y la cuota son los mismos que en «Por partido»</b>: el porcentaje es lo que pasó en los 5 o 10 últimos partidos o en la temporada (en las de equipo, la media de los dos equipos) y la cuota sale de nuestro cálculo y no cambia. Primero salen las que más pagan: como mucho una de cada estadística de cada jugador y de cada mercado, repartidas entre los partidos. Solo salen jugadores que jugaron el último partido de su equipo y que suelen jugar al menos ${GMIN} minutos.</p>
     <p>«Cambiar» quita esa apuesta y pone en su sitio la siguiente de cuota más alta que cumpla lo mismo (de otra estadística u otro mercado).</p>
-    <p>«Más o menos» deja solo las de «Más de» (en los jugadores, las de «1 o más», «2 o más»…) o solo las de «Menos de». Las demás (resultado, doble oportunidad, quién saca más córners, ambos marcan, penalti) solo salen con «Todas». En la prueba, las de «Menos de» acertaron bastante más que las de «Más de».</p>
+    <p>«Más o menos» deja solo las de «Más de» (en los jugadores, las de «1 o más», «2 o más»…) o solo las de «Menos de». Las demás (resultado, doble oportunidad, quién saca más córners, ambos marcan, penalti) solo salen con «Todas».</p>
     ${T0 ? `<p><b>Ojo: lo que pasó no es lo que va a pasar.</b> Con un porcentaje alto, las que más pagan suelen ser rachas: por ejemplo, un jugador que cumplió 9 de sus 10 últimos partidos, pero que normalmente hace menos. Lo hemos probado con ${GDAYS} días de esta temporada ya jugados, como si fuera la víspera de cada uno (solo con los datos de antes), sacando 10 apuestas cada día. Acertaron:</p>
     <table class="gtab"><thead><tr><th>Mínimo elegido</th><th>Porcentaje con<br><small>últimos 5 · 10 · temporada</small></th></tr></thead><tbody>
     ${GPCT.map(v => `<tr><td>${v}%</td><td>${T0[v].map(x => x ?? '–').join(' · ')}</td></tr>`).join('')}</tbody></table>
