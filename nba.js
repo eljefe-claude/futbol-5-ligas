@@ -164,7 +164,7 @@ const PCOLS = [['pj', 'PJ'], ['min', 'Min'], ['pts', 'Pts'], ['reb', 'Reb'], ['a
 const KEY = 'golmetria-nba-v1';
 const S = { ab: null, t: null, cn: {}, cv: {}, cl: {}, cu: {}, per: {}, n: 10, venue: 'all', show: ['pt', 'pf', 'pa', 'mg', 'rf', 'af', 'tf', 'ff'], hid: [],
   tn: 10, tv: 'all', tm: 'pt', ts: 'pts', pn: 0, pt: '', pp: '', ps: 'pts', plim: 30, pl: null, dk: 'pts', dx: null, dn: 10, dv: 'pct', sqt: 0, xp: null, at: 'st', cj: null,
-  slip: [], bm: 'c', bs: 10, bn: 10, bv: 'all', bt: 'main', bpm: 'pts', bpx: false, bp: 'h1', bx: 'm', gds: [], gg: [], gn: 10, gp: 90, gt: 'all', gc: 0, gou: 'all', gx: [], gord: [], gsig: '' };
+  slip: [], bm: 'c', bs: 10, bn: 10, bv: 'all', bt: 'main', bpm: 'pts', bpx: false, bp: 'h1', bx: 'm', gds: [], gg: [], gn: 10, gp: 90, gt: 'all', gou: 'all', gx: [], gord: [], gsig: '' };
 try { const o = JSON.parse(localStorage.getItem(KEY) || '{}'); if (o && typeof o === 'object') Object.assign(S, o); } catch (e) { /* sin localStorage */ }
 for (const k of ['cn', 'cv', 'cl', 'cu', 'per']) if (!S[k] || typeof S[k] !== 'object' || Array.isArray(S[k])) S[k] = {};
 for (const k in S.per) if (S.per[k] === 'q') S.per[k] = 'q1';
@@ -185,7 +185,7 @@ S.bpx = S.bpx === true;
 if (!['m', 'g'].includes(S.bx)) S.bx = 'm';
 if (![3, 5, 10, 15, 20].includes(S.gn)) S.gn = 10;
 if (![60, 70, 80, 90, 100].includes(S.gp)) S.gp = 90;
-if (![0, 1].includes(S.gc)) S.gc = 0;
+delete S.gc; // «Revisar con el cálculo» ya no existe
 if (!Array.isArray(S.gds)) S.gds = [];
 if (!Array.isArray(S.gg)) S.gg = [];
 for (const k of ['gx', 'gord']) if (!Array.isArray(S[k])) S[k] = [];
@@ -262,8 +262,8 @@ function sentence(m, a, b, A, B, na, nb) {
   return `<b>${esc(H.n)}</b> promedia un ${Math.round((hi / lo - 1) * 100)}% más que ${esc(Lo.n)}.`;
 }
 // filas de una tarjeta: [id, texto, texto corto, prueba, «con ...»]; las normales son líneas «Más de X»
-const rowsOf = (m, p, und) => m.rows ? m.rows(p) : thOf(m, p).map(x => und ? [x, `Menos de ${f1(x)}`, `Menos ${f1(x)}`, v => v < x, `con menos de ${f1(x)}`]
-  : [x, `Más de ${f1(x)}`, `+${f1(x)}`, v => v > x, `con más de ${f1(x)}`]);
+const lineRow = (x, und) => und ? [x, `Menos de ${f1(x)}`, `Menos ${f1(x)}`, v => v < x, `con menos de ${f1(x)}`] : [x, `Más de ${f1(x)}`, `+${f1(x)}`, v => v > x, `con más de ${f1(x)}`];
+const rowsOf = (m, p, und) => m.rows ? m.rows(p) : thOf(m, p).map(x => lineRow(x, und));
 const hasPer = (m, sides) => !!m.per && sides.some(s => s.l.some(x => m.f(x, '1') != null));
 const perOf = (m, sides, pk) => hasPer(m, sides) && PERI[S.per[pk]] ? S.per[pk] : 'ft';
 const PERN = { 1: '1ª mitad', 2: '2ª mitad', q1: '1er cuarto', q2: '2º cuarto', q3: '3er cuarto', q4: '4º cuarto' };
@@ -279,9 +279,25 @@ const perNote = p => p === '2' ? 'La 2ª mitad cuenta la prórroga, si la hubo (
 function statCard(m, sides, ctx, win) {
   const pk = ctx + m.k, hp = hasPer(m, sides);
   const und = !m.dif && S.cu[pk] === 1, p = perOf(m, sides, pk), R = rowsOf(m, p, und);
+  // abierta desde «Analizar» del generador: también la línea de la apuesta, si la tarjeta no la tiene
+  const G = GX && GX.pk === pk && GX.p === p && GX.ab === sides.map(s => s.T.id).join('|') ? GX : null;
+  if (G?.x != null && !m.dif && !R.some(r => r[0] === G.x)) { R.push(lineRow(G.x, und)); R.sort((a, b) => a[0] - b[0]); }
   const vals = sides.map(s => s.l.map(x => ({ x, v: m.f(x, p) })).filter(o => o.v != null));
   const av = vals.map(a => avg(a.map(o => o.v)));
   const cnt2 = (i, r) => { const n = vals[i].length, k = vals[i].filter(o => r[3](o.v)).length; return { n, k, pc: pct(k, n) }; };
+  // abierta desde «Analizar» del generador (con sus mismos partidos): de dónde sale el porcentaje de la apuesta.
+  // En las de un equipo, el generador mezcla lo de ese equipo y lo de los rivales del otro (sw: mirar al rival).
+  let gnote = '';
+  if (G && win?.n === G.n && S.venue === G.v && und === G.u) {
+    const rr = j => R.find(r => String(r[0]) === String(G.r ? G.r[j] : G.x));
+    const one = (i, r, sw) => { const l = sides[i].l.map(x => m.f(sw ? { ...x, F: x.A, A: x.F } : x, p)).filter(v => v != null), k = l.filter(r[3]).length; return { k, n: l.length, pc: pct(k, l.length) }; };
+    const ra = rr(0), rb = rr(1), a = ra && one(0, ra, G.sw[0]), b = rb && one(1, rb, G.sw[1]);
+    if (a?.n && b?.n) {
+      const A = esc(sides[0].T.n), B = esc(sides[1].T.n), f = o => `${o.pc}%, ${o.k} de ${o.n}`;
+      gnote = `<p class="gnote">En el generador sale un <b>${Math.round((a.k / a.n + b.k / b.n) * 50)}%</b>: la media de ${G.r ? `${A} ${esc(ra[4])} (${f(a)}) y ${B} ${esc(rb[4])} (${f(b)})`
+        : G.sw[0] ? `los rivales de ${A} en sus partidos (${f(a)}) y ${B} (${f(b)})` : G.sw[1] ? `${A} (${f(a)}) y los rivales de ${B} en sus partidos (${f(b)})` : `los dos equipos (${f(a)} y ${f(b)})`}.</p>`;
+    }
+  }
   const wins = i => cnt2(i, [0, '', '', v => v > 0]);
   let top;
   if (m.dif) {
@@ -345,7 +361,7 @@ function statCard(m, sides, ctx, win) {
   const useg = m.dif ? '' : seg(pk, [[0, 'Más de'], [1, 'Menos de']], und ? 1 : 0, `Contar ${m.n} por encima o por debajo de la línea`, 'cu');
   return `<article class="card stat${win?.hot ? ' hot' : ''}" id="st-${pk}"><div class="hd"><h3>${esc(m.n)}${win?.hot ? '<span class="htag">Destacada</span>' : ''}</h3>${tabs}</div>
   ${hp ? perSeg(pk, p, m.n) : ''}<div class="pseg">${wseg}${useg}</div>
-  ${top}${m.note && p === 'ft' ? `<p class="mut snote">${esc(m.note)}</p>` : perNote(p) ? `<p class="mut snote">${perNote(p)}</p>` : ''}${body}</article>`;
+  ${gnote}${top}${m.note && p === 'ft' ? `<p class="mut snote">${esc(m.note)}</p>` : perNote(p) ? `<p class="mut snote">${perNote(p)}</p>` : ''}${body}</article>`;
 }
 
 /* ---------- Lo más destacado (Analizar) ---------- */
@@ -505,7 +521,7 @@ function results(A, B, la, lb) {
   }).join('')}</div>`;
   const bar = (segs, tot) => `<div class="stk" role="img" aria-label="${esc(segs.map(s => `${s[2]}: ${s[1]}`).join(', '))}">${segs.filter(s => s[1]).map(s => `<i class="${s[0]}" style="flex:${s[1]}">${s[1] / tot >= .1 ? s[1] + ' ' + s[0] : ''}</i>`).join('')}</div>`;
   const row = (t, l) => { const c = cnt(l), n = l.length || 1; return `<div class="rrow"><span class="tn">${badge(t, 28)}<b>${esc(t.n)}</b></span>${bar([['V', c.V, 'Victorias'], ['D', c.D, 'Derrotas']], n)}</div>`; };
-  return `<article class="card"><div class="hd"><div><h2>Resultados</h2><p class="mut">Victorias (V) y derrotas (D) en los partidos elegidos</p></div></div>
+  return `<article class="card" id="an-res"><div class="hd"><div><h2>Resultados</h2><p class="mut">Victorias (V) y derrotas (D) en los partidos elegidos</p></div></div>
   ${row(A, la)}${row(B, lb)}${figs}
   <details><summary>Ver los partidos de ${esc(A.n)}</summary><ol class="ml">${la.map(mrow).join('')}</ol></details>
   <details><summary>Ver los partidos de ${esc(B.n)}</summary><ol class="ml">${lb.map(mrow).join('')}</ol></details></article>`;
@@ -520,7 +536,8 @@ function pBody(pid, where, close) {
   if (!ap.length) return head + '<p class="empty">Aún no ha jugado esta temporada.</p>';
   const st = PSTK[S.dk] ?? PST[0], n = [5, 10, 0].includes(S.dn) ? S.dn : 10;
   const last = n ? ap.slice(0, n) : ap, vals = last.map(o => PV[st.k](o.l)), mu = avg(vals);
-  const x = st.th.includes(S.dx) ? S.dx : st.th.reduce((b, v) => Math.abs(v - mu) < Math.abs(b - mu) ? v : b, st.th[0]);
+  // S.dx: la línea elegida (una de las suyas o, desde «Analizar» del generador, la de la apuesta)
+  const x = Number.isFinite(S.dx) ? S.dx : st.th.reduce((b, v) => Math.abs(v - mu) < Math.abs(b - mu) ? v : b, st.th[0]), ths = st.th.includes(x) ? st.th : [...st.th, x].sort((a, b) => a - b);
   const cn = v => { const k = vals.filter(z => z > v).length; return { k, n: vals.length, pc: pct(k, vals.length) }; };
   const mode = S.dv === 'chart' ? 'chart' : 'pct', pg = f => f1(avg(ap.map(o => f(o.l))));
   const tiles = [['Partidos', ap.length], ['Minutos', pg(l => l[2])], ['Puntos', pg(PV.pts)], ['Rebotes', pg(PV.reb)], ['Asistencias', pg(PV.ast)], ['Triples', pg(PV.tp)]]
@@ -540,9 +557,9 @@ function pBody(pid, where, close) {
     });
     const spec = { items, x, col: 'var(--a)', label: `${p.name}: ${st.n} por partido, más de ${f1(x)}` };
     let ch; if (where === 'dlg') { DSPEC = spec; ch = '<div class="chart" id="pchart"></div>'; } else { PEND.push(spec); ch = `<div class="chart" data-c="${PEND.length - 1}"></div>`; }
-    const c = cn(x);
-    body = `<div class="lines" role="group" aria-label="Línea">${st.th.map(v => { const z = cn(v); return `<button type="button" class="lc" data-dx="${v}" aria-pressed="${v === x}" aria-label="Más de ${f1(v)}: ${z.pc}%"><b>+${f1(v)}</b><span><i>${z.pc}%</i></span></button>`; }).join('')}</div>
-      <p class="chp"><b>${c.pc}%</b> <span class="mut">· ${c.k} de ${c.n} partidos con más de ${f1(x)} ${esc(st.n.toLowerCase())}</span></p>${ch}
+    const c = cn(x), gu = GX && GX.pid === pid && GX.k === st.k && GX.x === x && GX.n === n && c.n ? `<p class="gnote">La apuesta es de «Menos de ${f1(x)}»: no la superó en <b>${c.n - c.k} de ${c.n} partidos (${pct(c.n - c.k, c.n)}%)</b>.</p>` : '';
+    body = `<div class="lines" role="group" aria-label="Línea">${ths.map(v => { const z = cn(v); return `<button type="button" class="lc" data-dx="${v}" aria-pressed="${v === x}" aria-label="Más de ${f1(v)}: ${z.pc}%"><b>+${f1(v)}</b><span><i>${z.pc}%</i></span></button>`; }).join('')}</div>
+      ${gu}<p class="chp"><b>${c.pc}%</b> <span class="mut">· ${c.k} de ${c.n} partidos con más de ${f1(x)} ${esc(st.n.toLowerCase())}</span></p>${ch}
       <div class="lgd"><span><i style="background:var(--a)"></i>Supera la línea</span><span><i style="background:var(--sub)"></i>No la supera</span><span><i class="dash"></i>Línea ${f1(x)}</span></div>
       <p class="mut hint">Del partido más antiguo (izquierda) al más reciente. Pulsa una barra para ver el partido.</p>`;
   }
@@ -1311,16 +1328,14 @@ function slipCard() {
 // enseña «Por partido» (lo que pasó en los 5 o 10 últimos partidos o en la temporada, en casa y fuera o solo en casa el
 // local y fuera el visitante; en los equipos, la media de los dos). La cuota es la misma (fija). Salen las de cuota más
 // alta. Las de 1,01 (más del 96%, GMAX), que las casas casi nunca ofrecen, se quitan.
-// «Revisar con el cálculo» (S.gc) deja solo las que el cálculo también ve con ese porcentaje (como mucho, 90%).
 // GBT: lo que acertaron en la prueba con 39 días ya jugados (cada uno solo con los datos de antes, 10 apuestas al día,
-// «Casa y fuera»): [sin revisar | revisando][Todo, Jugadores, Equipos][porcentaje] = [últimos 5, últimos 10, temporada].
+// «Casa y fuera»): [Todo, Jugadores, Equipos][porcentaje] = [últimos 5, últimos 10, temporada].
 // Solo con lo que pasó, las que más pagan suelen ser rachas y aciertan bastante menos de lo que dice su porcentaje.
 const GMAX = .96, GPCT = [60, 70, 80, 90, 100];
-const GBT = [{ all: { 60: [26, 38, 47], 70: [37, 48, 56], 80: [36, 57, 70], 90: [54, 62, 72], 100: [57, 73, 83] }, p: { 60: [24, 42, 46], 70: [38, 51, 52], 80: [37, 57, 69], 90: [57, 62, 72], 100: [57, 73, 83] }, t: { 60: [39, 44, 54], 70: [45, 53, 68], 80: [56, 63, 78], 90: [60, 79, 96], 100: [75, null, null] } },
-  { all: { 60: [65, 65, 65], 70: [72, 73, 75], 80: [78, 80, 81], 90: [96, 95, 95], 100: [96, 95, 97] }, p: { 60: [62, 62, 65], 70: [74, 71, 72], 80: [78, 80, 81], 90: [96, 94, 94], 100: [96, 95, 97] }, t: { 60: [65, 65, 65], 70: [73, 73, 75], 80: [95, 95, 95], 90: [97, 97, 98], 100: [97, null, null] } }];
+const GBT = {"all":{"60":[26,38,47],"70":[37,48,56],"80":[36,57,70],"90":[54,62,72],"100":[57,73,83]},"p":{"60":[24,42,46],"70":[38,51,52],"80":[37,57,69],"90":[57,62,72],"100":[57,73,83]},"t":{"60":[39,44,54],"70":[45,53,68],"80":[56,63,78],"90":[60,79,96],"100":[75,null,null]}};
 // GBTOU: lo mismo con solo las de «Más de» (o) o solo las de «Menos de» (u).
-const GBTOU = { o: {"0":{"all":{"60":[25,44,50],"70":[37,49,59],"80":[38,58,74],"90":[58,68,75],"100":[58,77,83]},"p":{"60":[25,42,48],"70":[39,50,59],"80":[39,58,71],"90":[58,66,75],"100":[58,77,83]},"t":{"60":[42,49,59],"70":[47,55,68],"80":[57,71,80],"90":[66,75,null],"100":[72,null,null]}},"1":{"all":{"60":[58,58,60],"70":[72,72,74],"80":[79,80,81]},"p":{"60":[67,68,65],"70":[73,72,73],"80":[79,80,81]},"t":{"60":[57,58,60],"70":[72,74,74]}}}, u: {"0":{"all":{"60":[39,42,51],"70":[48,52,57],"80":[55,60,72],"90":[60,68,86],"100":[64,88,93]},"p":{"60":[43,53,51],"70":[56,58,56],"80":[56,60,69],"90":[65,69,87],"100":[65,89,93]},"t":{"60":[40,45,58],"70":[50,53,66],"80":[55,64,72],"90":[64,72,null],"100":[64,null,null]}},"1":{"all":{"60":[63,60,63],"70":[72,72,73],"80":[96,95,95],"90":[98,97,97],"100":[98,97,98]},"p":{"60":[64,63,63],"70":[75,74,74],"80":[96,95,95],"90":[98,97,97],"100":[98,97,98]},"t":{"60":[63,59,63],"70":[71,70,72]}}} };
-const gbt = (chk, type, pct, bn, ou = 'all') => (ou === 'all' ? GBT : GBTOU[ou])?.[chk]?.[type]?.[pct]?.[bn === 5 ? 0 : bn === 10 ? 1 : 2] ?? null;
+const GBTOU = { o: {"all":{"60":[25,44,50],"70":[37,49,59],"80":[38,58,74],"90":[58,68,75],"100":[58,77,83]},"p":{"60":[25,42,48],"70":[39,50,59],"80":[39,58,71],"90":[58,66,75],"100":[58,77,83]},"t":{"60":[42,49,59],"70":[47,55,68],"80":[57,71,80],"90":[66,75,null],"100":[72,null,null]}}, u: {"all":{"60":[39,42,51],"70":[48,52,57],"80":[55,60,72],"90":[60,68,86],"100":[64,88,93]},"p":{"60":[43,53,51],"70":[56,58,56],"80":[56,60,69],"90":[65,69,87],"100":[65,89,93]},"t":{"60":[40,45,58],"70":[50,53,66],"80":[55,64,72],"90":[64,72,null],"100":[64,null,null]}} };
+const gbt = (type, pct, bn, ou = 'all') => (ou === 'all' ? GBT : GBTOU[ou])?.[type]?.[pct]?.[bn === 5 ? 0 : bn === 10 ? 1 : 2] ?? null;
 const modeTabs = bx => `<div class="atabs" role="group" aria-label="Apuestas">${[['m', ICON.ticket, 'Por partido', 'Las cuotas de un partido'], ['g', ICON.pct, 'Generador', 'Apuestas sueltas por porcentaje']].map(([v, ic, t, x]) =>
   `<button type="button" data-k="bx" data-v="${v}" aria-pressed="${bx === v}">${ic}<span><b>${t}</b><small>${x}</small></span></button>`).join('')}</div>`;
 // días con partidos por jugar (día de allí: la jornada del miércoles se juega aquí de madrugada)
@@ -1339,7 +1354,7 @@ function optsOf(c, m) {
   if (m.kind === 'hc') return linesOf(c, m).flatMap(x => ['A' + x, 'B' + x]);
   return m.kind === 'yn' ? ['si', 'no'] : m.kind === 'w3' ? ['1', 'X', '2'] : ['1', '2'];
 }
-// o: { pct: lo mínimo (0,9 = 90%) del porcentaje de «Por partido», chk: además, el cálculo tiene que dar ese porcentaje }
+// o: { pct: lo mínimo (0,9 = 90%) del porcentaje de «Por partido» }
 function genCands(fx, o) {
   const out = [];
   for (const f of fx) {
@@ -1347,7 +1362,7 @@ function genCands(fx, o) {
     const A = TT(f.h), B = TT(f.a);
     const add1 = (m, ov, who, lab) => {
       const h = histP(ch, m, ov); if (h == null || h < o.pct - 1e-9) return;
-      const p = betP(cf, m, ov); if (p == null || p > GMAX || (o.chk && p < Math.min(.9, o.pct) - 1e-9)) return;
+      const p = betP(cf, m, ov); if (p == null || p > GMAX) return;
       out.push({ f, m, o: ov, p, h, who, lab });
     };
     for (const m of BM) for (const ov of optsOf(cf, m)) add1(m, ov, f.id + m.k, `${mName(m, A, B)}: ${optLab(m, ov, A, B)}`);
@@ -1383,9 +1398,9 @@ const genKey = z => [z.f.h, z.f.a, z.m.k, z.o].join('|');
 // de cuota más alta que cumpla lo mismo. La lista recuerda su orden (S.gord) para que la nueva ocupe el hueco. Si se
 // cambian los ajustes de arriba, se empieza de cero.
 function genList(G) {
-  const sig = JSON.stringify([G.games.map(f => f.id), S.gn, S.gp, S.bn, S.bv, S.gt, S.gc, S.gou]);
+  const sig = JSON.stringify([G.games.map(f => f.id), S.gn, S.gp, S.bn, S.bv, S.gt, S.gou]);
   if (S.gsig !== sig) { S.gsig = sig; S.gx = []; S.gord = []; }
-  const ex = new Set(S.gx), base = genPick(genCands(G.games, { pct: S.gp / 100, chk: S.gc === 1 }).filter(z => !ex.has(z.who) && (S.gou === 'all' || z.o[0] === S.gou)), S.gn, S.gt);
+  const ex = new Set(S.gx), base = genPick(genCands(G.games, { pct: S.gp / 100 }).filter(z => !ex.has(z.who) && (S.gou === 'all' || z.o[0] === S.gou)), S.gn, S.gt);
   const by = new Map(base.map(z => [genKey(z), z])), fresh = base.filter(z => !S.gord.includes(genKey(z))), out = [];
   for (const k of S.gord) { if (by.has(k)) out.push(by.get(k)); else if (fresh.length) out.push(fresh.shift()); }
   out.push(...fresh); S.gord = out.map(genKey);
@@ -1406,6 +1421,36 @@ function genSel() {
 }
 const yJoin = a => a.length > 1 ? a.slice(0, -1).join(', ') + ' y ' + a.at(-1) : a[0] ?? '';
 let GEN = [];
+// «Analizar» de cada apuesta: abre su partido en Analizar con los mismos partidos que el generador («Porcentaje con» y
+// «Campo») y baja hasta su estadística (en su periodo, en gráfica y con la línea de la apuesta) o hasta la ficha del
+// jugador. Ganador y prórroga van a «Resultados»; los hándicaps y el ganador de una mitad o un cuarto, a «Diferencia
+// de puntos». GX: la línea de la apuesta (en la tarjeta, aunque no sea de las suyas); GOTO: a dónde bajar.
+let GX = null, GOTO = null;
+const anKey = m => m.kind === 'w3' || m.kind === 'hc' ? 'mg' : m.kind !== 'line' ? null
+  : m.st === 'p' ? (m.who === 'tot' ? 'pt' : 'pf') : m.st === 'reb' ? (m.who === 'tot' ? 'rt' : 'rf') : m.st === 'ast' ? (m.who === 'tot' ? 'at' : 'af') : m.who === 'tot' ? 'tt' : 'tf';
+function genAn(z) {
+  const m = z.m, o = z.o, { h, a } = z.f;
+  S.ab = [h, a]; S.n = S.bn; S.venue = S.bv; GX = null;
+  if (m.isP) {
+    S.at = 'pl'; S.dn = S.bn; S.sqt = m.side === 'A' ? 0 : 1; S.xp = { c: 'c', id: m.pid }; S.dk = m.st; S.dx = +o.slice(1); S.dv = 'chart';
+    // la ficha cuenta «Más de»; en las de «Menos de», una nota con lo de la apuesta
+    if (o[0] === 'u') GX = { pid: m.pid, k: m.st, x: S.dx, n: S.bn };
+    GOTO = [`[data-xp="${CSS.escape('c|' + m.pid)}"]`, '.squad']; return;
+  }
+  S.at = 'st'; const k = anKey(m);
+  if (!k || !MK[k]) { GOTO = ['#an-res']; return; }
+  const pk = 'c' + k;
+  if (!S.show.includes(k)) S.show = [...S.show, k]; S.hid = S.hid.filter(x => x !== k);
+  delete S.cn[pk]; if (m.per) S.per[pk] = m.per; else delete S.per[pk];
+  // GX.sw: en las apuestas de un equipo, el porcentaje del generador mira también a los rivales del otro equipo
+  if (MK[k].dif) { delete S.cu[pk]; S.cv[pk] = 'pct'; }
+  else {
+    const x = +o.slice(1), u = o[0] === 'u';
+    if (u) S.cu[pk] = 1; else delete S.cu[pk];
+    S.cv[pk] = 'chart'; S.cl[pk] = x; GX = { pk, p: m.per || 'ft', ab: h + '|' + a, x, sw: [m.who === 'B', m.who === 'A'], u, n: S.bn, v: S.bv };
+  }
+  GOTO = ['#st-' + pk];
+}
 function vGen() {
   const G = genSel(), dsel = new Set(G.days.map(x => x.k)), multi = G.days.length > 1;
   const opt = (t, inner, cls = '') => `<div class="gopt${cls}"><span>${t}</span>${inner}</div>`;
@@ -1420,8 +1465,7 @@ function vGen() {
     ${opt('Porcentaje con', seg('bn', [[5, 'Últimos 5'], [10, 'Últimos 10'], [0, 'Temporada']], S.bn, 'Partidos con los que se calcula el porcentaje'))}
     ${opt('Campo', seg('bv', [['all', 'Casa y fuera'], ['split', 'Local en casa · visitante fuera']], S.bv, 'Campo'))}
     ${opt('Tipo', seg('gt', [['all', 'Todo'], ['p', 'Jugadores'], ['t', 'Equipos']], S.gt, 'Tipo de apuesta'))}
-    ${opt('Más o menos', seg('gou', [['all', 'Todas'], ['o', 'Solo «Más de»'], ['u', 'Solo «Menos de»']], S.gou, 'Más de o menos de'))}
-    ${opt('Revisar con el cálculo', seg('gc', [[0, 'No'], [1, 'Sí']], S.gc, 'Revisar con el cálculo'))}</div>`;
+    ${opt('Más o menos', seg('gou', [['all', 'Todas'], ['o', 'Solo «Más de»'], ['u', 'Solo «Menos de»']], S.gou, 'Más de o menos de'))}</div>`;
   const wTxt = (S.bn ? `sus ${S.bn} últimos partidos` : 'sus partidos de esta temporada') + (S.bv === 'split' ? ' (el local en casa y el visitante fuera)' : '');
   let list;
   if (!G.fx.length) { GEN = []; list = '<p class="empty">No hay partidos por jugar en los próximos días.</p>'; }
@@ -1434,8 +1478,8 @@ function vGen() {
       ${GEN.length ? `<div class="gact"><button type="button" class="more sm" data-gcopy>Copiar la lista</button><button type="button" class="more sm" data-gall>Añadir todas al boleto</button>${S.gx.length ? '<button type="button" class="more sm" data-greset>Volver a la lista de antes de cambiar</button>' : ''}</div>` : ''}</div>
       ${GEN.length ? '<p class="gapx">Las cuotas son una aproximación de lo que suelen pagar las casas de apuestas. En la tuya pueden ser algo distintas.</p>' : ''}
       ${(() => {
-        const r = gbt(S.gc, S.gt, S.gp, S.bn, S.gou), r1 = S.gc ? null : gbt(1, S.gt, S.gp, S.bn, S.gou); if (r == null) return '';
-        return `<p class="gwarn${S.gc ? ' ok' : ''}"><b>En la prueba</b> con 39 días ya jugados, las que salían con estos ajustes${S.bv === 'split' ? ', pero con «Casa y fuera»,' : ''} acertaron <b>un ${r}%</b>.${r1 != null ? ` Con «Revisar con el cálculo», un ${r1}%.` : ''}</p>`;
+        const r = gbt(S.gt, S.gp, S.bn, S.gou); if (r == null) return '';
+        return `<p class="gwarn"><b>En la prueba</b> con 39 días ya jugados, las que salían con estos ajustes${S.bv === 'split' ? ', pero con «Casa y fuera»,' : ''} acertaron <b>un ${r}%</b>.</p>`;
       })()}`;
     const tips = [S.gp > 60 ? 'un porcentaje más bajo' : '', G.some || G.days.length < G.sl.length ? 'más partidos o días' : '', S.gt !== 'all' ? '«Todo»' : '', S.gou !== 'all' ? '«Todas» en «Más o menos»' : '', S.bv === 'split' ? '«Casa y fuera»' : ''].filter(Boolean);
     list = head + (GEN.length ? `<ol class="gl">${GEN.map((z, i) => {
@@ -1444,7 +1488,8 @@ function vGen() {
         <small><span class="tn">${badge(H, 16)}${esc(H.ab)} - ${esc(A.ab)}${badge(A, 16)}</span> · ${esc(fdt(z.f.dt))}</small>
         <span class="gh"><em>${esc(genHit(z))}</em><span>${z.m.isP ? 'en sus partidos' : 'media de los dos equipos'}</span></span></div>
         <div class="gbtn"><button type="button" class="bo" data-bet="${esc(key)}" aria-pressed="${inSlip.has(key)}" aria-label="${esc(`${z.lab}, ${H.n} - ${A.n}. Cuota aproximada ${f2(oddOf(z.m, z.p))}. ${inSlip.has(key) ? 'Quitar del' : 'Añadir al'} boleto`)}"><span>${inSlip.has(key) ? 'En el boleto' : 'Añadir'}</span><b class="num">${f2(oddOf(z.m, z.p))}</b></button>
-        <button type="button" class="gsw" data-gsw="${esc(z.who)}" data-gi="${i}" aria-label="${esc(`Cambiar ${z.lab} por la siguiente de cuota más alta`)}">${ICON.swap}<span>Cambiar</span></button></div></li>`;
+        <button type="button" class="gsw" data-gsw="${esc(z.who)}" data-gi="${i}" aria-label="${esc(`Cambiar ${z.lab} por la siguiente de cuota más alta`)}">${ICON.swap}<span>Cambiar</span></button>
+        <button type="button" class="gsw" data-gan="${esc(key)}" aria-label="${esc(`Ver ${z.lab}, ${H.n} - ${A.n}, en Analizar`)}">${ICON.bars}<span>Analizar</span></button></div></li>`;
     }).join('')}</ol>${GEN.length < S.gn ? `<p class="mut snote">${S.gx.length ? `Has cambiado ${plural(S.gx.length, 'apuesta')}. ` : ''}Solo hay ${plural(GEN.length, 'apuesta')} que lleguen al ${S.gp}%${tips.length ? `. Para que salgan más, prueba con ${yJoin(tips).replace(/ y ([^y]*)$/, ' o $1')}` : ''}.</p>` : ''}`
       : `<p class="empty">${S.gx.length ? 'Ya no quedan más apuestas que cambiar con estos ajustes. ' : ''}Ninguna apuesta llega al ${S.gp}% en ${wTxt}${tips.length ? `. Prueba con ${yJoin(tips).replace(/ y ([^y]*)$/, ' o $1')}` : ''}.</p>${S.gx.length ? '<button type="button" class="more sm" data-greset>Volver a la lista de antes de cambiar</button>' : ''}`);
   }
@@ -1456,11 +1501,11 @@ function vGen() {
     <details class="card bhow"><summary>¿Cómo se eligen y cuánto aciertan?</summary>
     <p>Recorre todos los botones de «Por partido» de los partidos elegidos (ganador, hándicap, puntos, rebotes, asistencias, triples, prórroga, mitades y cuartos, y las apuestas de jugadores) y se queda con los que tienen un porcentaje igual o mayor que el que eliges. <b>El porcentaje y la cuota son los mismos que en «Por partido»</b>: el porcentaje es lo que pasó en los 5 o 10 últimos partidos o en la temporada (en las de equipo, la media de los dos equipos) y la cuota sale de nuestro cálculo y no cambia. Primero salen las que más pagan: como mucho una de cada estadística de cada jugador y de cada mercado, repartidas entre los partidos. Solo salen jugadores que jugaron el último partido de su equipo.</p>
     <p>«Cambiar» quita esa apuesta y pone en su sitio la siguiente de cuota más alta que cumpla lo mismo (de otra estadística u otro mercado).</p>
-    <p>«Más o menos» deja solo las de «Más de» o solo las de «Menos de». Las demás (ganador, hándicap, prórroga) solo salen con «Todas». En la prueba, sin «Revisar con el cálculo», las de «Menos de» acertaron bastante más que las de «Más de».</p>
+    <p>«Más o menos» deja solo las de «Más de» o solo las de «Menos de». Las demás (ganador, hándicap, prórroga) solo salen con «Todas». En la prueba, las de «Menos de» acertaron bastante más que las de «Más de».</p>
     <p><b>Ojo: lo que pasó no es lo que va a pasar.</b> Con un porcentaje alto, las que más pagan suelen ser rachas: por ejemplo, un jugador que cumplió 9 de sus 10 últimos partidos, pero que normalmente hace menos. Lo hemos probado con 39 días de esta temporada ya jugados, como si fuera la víspera de cada uno (solo con los datos de antes), sacando 10 apuestas cada día. Acertaron:</p>
-    <table class="gtab"><thead><tr><th>Mínimo elegido</th><th>Solo con lo que pasó<br><small>últimos 5 · 10 · temporada</small></th><th>Revisando con el cálculo<br><small>últimos 5 · 10 · temporada</small></th></tr></thead><tbody>
-    <tr><td>60%</td><td>${GBT[0].all[60].join(' · ')}</td><td>${GBT[1].all[60].join(' · ')}</td></tr><tr><td>70%</td><td>${GBT[0].all[70].join(' · ')}</td><td>${GBT[1].all[70].join(' · ')}</td></tr><tr><td>80%</td><td>${GBT[0].all[80].join(' · ')}</td><td>${GBT[1].all[80].join(' · ')}</td></tr><tr><td>90%</td><td>${GBT[0].all[90].join(' · ')}</td><td>${GBT[1].all[90].join(' · ')}</td></tr><tr><td>100%</td><td>${GBT[0].all[100].join(' · ')}</td><td>${GBT[1].all[100].join(' · ')}</td></tr></tbody></table>
-    <p>«Revisar con el cálculo» deja solo las que nuestro cálculo también ve con ese porcentaje (como mucho, un 90%). Pagan menos, pero aciertan lo que dicen. Con «Temporada» se acierta más que con los 5 o 10 últimos partidos, porque son más partidos.</p>
+    <table class="gtab"><thead><tr><th>Mínimo elegido</th><th>Porcentaje con<br><small>últimos 5 · 10 · temporada</small></th></tr></thead><tbody>
+    ${GPCT.map(v => `<tr><td>${v}%</td><td>${GBT.all[v].join(' · ')}</td></tr>`).join('')}</tbody></table>
+    <p>Con «Temporada» se acierta más que con los 5 o 10 últimos partidos, porque son más partidos.</p>
     <p><b>Antes de apostar:</b> la cuota es la de nuestro cálculo; en tu casa de apuestas puede ser distinta. No sabemos si un jugador está lesionado o descansa ese día: mira las bajas (en la prueba, cerca de un 8% de las apuestas de jugadores se quedaron sin jugar; en las casas, normalmente se anulan).</p></details>
   </div>${slipCard()}</div></section>
   ${n ? `<div class="sbar"><button type="button" data-sgo>${ICON.ticket}<span>Boleto · ${plural(n, 'apuesta')}</span><b>${tot.length ? (S.bm === 'c' ? 'Cuota ' + f2(tot.reduce((a, x) => a * x.odd, 1)) : eur(tot.reduce((a, x) => a + stake() * x.odd, 0))) : ''}</b></button></div>` : ''}`;
@@ -1525,6 +1570,21 @@ const sig = el => {
 };
 let KEEPY = null;
 const top0 = () => { if (KEEPY != null) KEEPY = 0; scrollTo(0, 0); };
+// «Analizar» del generador: cuando Analizar ya está pintado (con todos sus datos), baja hasta la tarjeta de la
+// estadística o la ficha del jugador de la apuesta, la marca un momento y le pasa el foco (a la tarjeta o al jugador)
+const goTo = v => {
+  const g = GOTO; GOTO = null; if (!g || v !== 'analizar') return;
+  const el = g.map(s => $(s)).find(Boolean); if (!el) return;
+  requestAnimationFrame(() => {
+    el.scrollIntoView({ block: 'start' });
+    // jugador: si su gráfica queda por debajo de la pantalla (en el móvil), baja hasta ella
+    const pn = el.matches('.pt') ? el.nextElementSibling : null, h = pn?.querySelector('.pst');
+    if (h && h.getBoundingClientRect().bottom > innerHeight - 220) h.scrollIntoView({ block: 'start' });
+    (pn ?? el).classList.add('gfl');
+    if (!el.matches('button')) el.tabIndex = -1;
+    el.focus({ preventScroll: true });
+  });
+};
 const keepY = y => { if ($('#app .loading')) KEEPY = y; else if (Math.abs(scrollY - y) > 1) scrollTo(0, y); };
 function render() {
   const y = KEEPY ?? scrollY; KEEPY = null; PATC = {};
@@ -1538,7 +1598,7 @@ function render() {
   VIEWS[v]();
   $$('#app .chart').forEach(el => { el._spec = PEND[+el.dataset.c]; ro.observe(el); draw(el); });
   if (f) { const el = D.querySelector(f); if (el) el.focus({ preventScroll: true }); }
-  keepY(y);
+  keepY(y); goTo(v);
 }
 const go = () => { save(); render(); };
 const showPanel = key => {
@@ -1560,7 +1620,7 @@ function paintTheme() {
 paintTheme();
 const num = v => /^-?\d+$/.test(v) ? +v : v;
 // pulsar otra vez un botón marcado lo desmarca: se vuelve a la opción de partida (KDEF)
-const KDEF = { n: 10, venue: 'all', tn: 10, tv: 'all', pn: 0, pp: '', bn: 10, bv: 'all', bt: 'main', bm: 'c', bpm: 'pts', bp: 'h1', bx: 'm', gn: 10, gp: 90, gt: 'all', gc: 0, gou: 'all' };
+const KDEF = { n: 10, venue: 'all', tn: 10, tv: 'all', pn: 0, pp: '', bn: 10, bv: 'all', bt: 'main', bm: 'c', bpm: 'pts', bp: 'h1', bx: 'm', gn: 10, gp: 90, gt: 'all', gou: 'all' };
 D.addEventListener('click', e => {
   const b = e.target.closest('button'); if (!b) return;
   const d = b.dataset, on = b.getAttribute('aria-pressed') === 'true';
@@ -1648,6 +1708,8 @@ D.addEventListener('click', e => {
   if (d.gday) { const ks = genSel().days.map(x => x.k); S.gds = on ? ks.filter(k => k !== d.gday) : [...ks, d.gday]; go(); return; }
   if (d.gg) { S.gg = on ? S.gg.filter(k => k !== d.gg) : [...S.gg, d.gg]; go(); return; }
   if ('gga' in d) { S.gg = []; go(); return; }
+  // «Analizar» de una apuesta del generador: su partido en Analizar, en su estadística o en la ficha del jugador
+  if (d.gan) { const z = GEN.find(x => genKey(x) === d.gan); if (!z) return; genAn(z); save(); location.hash = 'analizar'; top0(); return; }
   if (d.gsw) { const i = +d.gi; S.gx = [...S.gx, d.gsw]; go(); (D.querySelector(`[data-gi="${i}"]`) ?? [...D.querySelectorAll('[data-gi]')].at(-1) ?? D.querySelector('.gcard'))?.focus?.(); return; }
   if ('greset' in d) { S.gx = []; S.gord = []; go(); return; }
   if ('gall' in d) {
