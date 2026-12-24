@@ -39,6 +39,10 @@ jobs:
         continue-on-error: true
         run: node update-odds.cjs
 
+      - name: Descargar las cuotas de jugadores de la NBA (DraftKings)
+        continue-on-error: true
+        run: node update-nba-props.cjs
+
       - name: Guardar cambios
         run: |
           git config user.name "github-actions[bot]"
