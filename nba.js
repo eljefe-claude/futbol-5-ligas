@@ -1050,7 +1050,6 @@ const BM = [
   { k: 'tT', t: 'mas', n: 'Triples en el partido', kind: 'line', st: 'tp', who: 'tot', step: 3 },
   { k: 'tA', t: 'mas', n: 'Triples de {A}', kind: 'line', st: 'tp', who: 'A', step: 2 },
   { k: 'tB', t: 'mas', n: 'Triples de {B}', kind: 'line', st: 'tp', who: 'B', step: 2 },
-  { k: 'bT', t: 'mas', n: 'Tapones en el partido', kind: 'line', st: 'blk', who: 'tot', step: 2 },
 ];
 const BMK = Object.fromEntries(BM.map(m => [m.k, m]));
 const mName = (m, A, B) => m.n.replace('{A}', A.n).replace('{B}', B.n);
@@ -1169,13 +1168,13 @@ const PBM = [
   { k: 'ast', n: 'Asistencias', w: 'asistencias', step: 2, r: 20, win: 25, pk: 100, op: .3, opp: t => t.ast },
   { k: 'tp', n: 'Triples', w: 'triples', step: 1, r: 10, win: 25, pk: 30, op: 0, opp: t => t.tp },
   { k: 'pra', n: 'Pts + Reb + Ast', w: 'puntos, rebotes y asistencias', step: 5, r: 10, win: 25, pk: 100, op: .6, opp: t => add(add(t.p, t.reb), t.ast) },
-  { k: 'blk', n: 'Tapones', w: 'tapones', step: 1, r: 10, win: 15, pk: 100 },
 ];
 const PBMK = Object.fromEntries(PBM.map(z => [z.k, z]));
 if (!PBMK[S.bpm]) S.bpm = 'pts';
-// Robos: no se apuesta (las casas españolas casi nunca los ofrecen); siguen en las estadísticas. Las apuestas de robos
-// que quedaran guardadas en el boleto se quitan.
-S.slip = S.slip.filter(b => b.m !== 'sT' && !String(b.m).startsWith('p.stl.'));
+// Robos y tapones: no se apuesta (las casas españolas casi nunca los ofrecen; DraftKings, en 5 partidos, tenía tapones
+// en 3 y robos en 4, y muchas menos líneas que de puntos, rebotes o asistencias); siguen en las estadísticas. Las
+// apuestas de robos o tapones que quedaran guardadas en el boleto se quitan.
+S.slip = S.slip.filter(b => !['sT', 'bT'].includes(b.m) && !/^p\.(stl|blk)\./.test(String(b.m)));
 // mercado de un jugador: p.<estadística>.<A o B>.<id del jugador>
 function pmk(k) {
   const [, st, side, pid] = String(k).split('.'), z = PBMK[st];
@@ -1316,8 +1315,8 @@ function slipCard() {
 // «Casa y fuera»): [sin revisar | revisando][Todo, Jugadores, Equipos][porcentaje] = [últimos 5, últimos 10, temporada].
 // Solo con lo que pasó, las que más pagan suelen ser rachas y aciertan bastante menos de lo que dice su porcentaje.
 const GMAX = .96, GPCT = [60, 70, 80, 90, 100];
-const GBT = [{ all: { 60: [23, 38, 46], 70: [35, 48, 55], 80: [36, 59, 69], 90: [54, 61, 71], 100: [57, 71, 81] }, p: { 60: [23, 39, 45], 70: [36, 50, 51], 80: [35, 57, 66], 90: [57, 61, 72], 100: [57, 71, 81] }, t: { 60: [37, 44, 55], 70: [44, 52, 68], 80: [56, 63, 78], 90: [61, 78, 95], 100: [75, null, null] } },
-  { all: { 60: [65, 65, 65], 70: [71, 71, 73], 80: [79, 81, 80], 90: [94, 93, 94], 100: [94, 94, 95] }, p: { 60: [61, 62, 65], 70: [72, 72, 70], 80: [79, 80, 80], 90: [93, 92, 92], 100: [93, 92, 95] }, t: { 60: [65, 65, 65], 70: [72, 71, 74], 80: [95, 95, 95], 90: [97, 97, 98], 100: [97, null, null] } }];
+const GBT = [{ all: { 60: [26, 38, 47], 70: [37, 48, 56], 80: [36, 57, 70], 90: [54, 62, 72], 100: [57, 73, 83] }, p: { 60: [24, 42, 46], 70: [38, 51, 52], 80: [37, 57, 69], 90: [57, 62, 72], 100: [57, 73, 83] }, t: { 60: [39, 44, 54], 70: [45, 53, 68], 80: [56, 63, 78], 90: [60, 79, 96], 100: [75, null, null] } },
+  { all: { 60: [65, 65, 65], 70: [72, 73, 75], 80: [78, 80, 81], 90: [96, 95, 95], 100: [96, 95, 97] }, p: { 60: [62, 62, 65], 70: [74, 71, 72], 80: [78, 80, 81], 90: [96, 94, 94], 100: [96, 95, 97] }, t: { 60: [65, 65, 65], 70: [73, 73, 75], 80: [95, 95, 95], 90: [97, 97, 98], 100: [97, null, null] } }];
 const gbt = (chk, type, pct, bn) => GBT[chk]?.[type]?.[pct]?.[bn === 5 ? 0 : bn === 10 ? 1 : 2] ?? null;
 const modeTabs = bx => `<div class="atabs" role="group" aria-label="Apuestas">${[['m', ICON.ticket, 'Por partido', 'Las cuotas de un partido'], ['g', ICON.pct, 'Generador', 'Apuestas sueltas por porcentaje']].map(([v, ic, t, x]) =>
   `<button type="button" data-k="bx" data-v="${v}" aria-pressed="${bx === v}">${ic}<span><b>${t}</b><small>${x}</small></span></button>`).join('')}</div>`;
@@ -1450,7 +1449,7 @@ function vGen() {
     ${ctr}</div></section>
   <section class="wrap sec"><div class="bgrid"><div class="bmain"><article class="card gcard">${list}</article>
     <details class="card bhow"><summary>¿Cómo se eligen y cuánto aciertan?</summary>
-    <p>Recorre todos los botones de «Por partido» de los partidos elegidos (ganador, hándicap, puntos, rebotes, asistencias, triples, tapones, prórroga, mitades y cuartos, y las apuestas de jugadores) y se queda con los que tienen un porcentaje igual o mayor que el que eliges. <b>El porcentaje y la cuota son los mismos que en «Por partido»</b>: el porcentaje es lo que pasó en los 5 o 10 últimos partidos o en la temporada (en las de equipo, la media de los dos equipos) y la cuota sale de nuestro cálculo y no cambia. Primero salen las que más pagan: como mucho una de cada estadística de cada jugador y de cada mercado, repartidas entre los partidos. Solo salen jugadores que jugaron el último partido de su equipo.</p>
+    <p>Recorre todos los botones de «Por partido» de los partidos elegidos (ganador, hándicap, puntos, rebotes, asistencias, triples, prórroga, mitades y cuartos, y las apuestas de jugadores) y se queda con los que tienen un porcentaje igual o mayor que el que eliges. <b>El porcentaje y la cuota son los mismos que en «Por partido»</b>: el porcentaje es lo que pasó en los 5 o 10 últimos partidos o en la temporada (en las de equipo, la media de los dos equipos) y la cuota sale de nuestro cálculo y no cambia. Primero salen las que más pagan: como mucho una de cada estadística de cada jugador y de cada mercado, repartidas entre los partidos. Solo salen jugadores que jugaron el último partido de su equipo.</p>
     <p>«Cambiar» quita esa apuesta y pone en su sitio la siguiente de cuota más alta que cumpla lo mismo (de otra estadística u otro mercado).</p>
     <p><b>Ojo: lo que pasó no es lo que va a pasar.</b> Con un porcentaje alto, las que más pagan suelen ser rachas: por ejemplo, un jugador que cumplió 9 de sus 10 últimos partidos, pero que normalmente hace menos. Lo hemos probado con 39 días de esta temporada ya jugados, como si fuera la víspera de cada uno (solo con los datos de antes), sacando 10 apuestas cada día. Acertaron:</p>
     <table class="gtab"><thead><tr><th>Mínimo elegido</th><th>Solo con lo que pasó<br><small>últimos 5 · 10 · temporada</small></th><th>Revisando con el cálculo<br><small>últimos 5 · 10 · temporada</small></th></tr></thead><tbody>
@@ -1499,7 +1498,7 @@ function vBets() {
     <p>La cuota es fija: no depende de los botones de arriba. Esos botones solo cambian el porcentaje que sale al lado de cada cuota, que es en cuántos de los partidos elegidos se dio (la media de los dos equipos).</p>
     <p><b>Ganador y puntos.</b> Se calculan los puntos que se espera que haga cada equipo con su fuerza en ataque y en defensa (cuánto mete y cuánto encaja, teniendo en cuenta contra quién jugó, con los partidos recientes pesando más), la ventaja de jugar en casa y si juega dos días seguidos. De ahí sale la probabilidad de cada resultado, de cada hándicap y de cada total, también de la 1ª mitad y del 1er cuarto. Comparado con las cuotas de una casa de apuestas grande en 1.464 partidos, el hándicap se queda a unos 3 puntos del suyo y el total de puntos, a unos 4. Las líneas se colocan alrededor de lo esperado, como hacen las casas: la del medio es la más pareja.</p>
     <p><b>Mitades y cuartos.</b> Los puntos que se esperan del partido se reparten entre las mitades y los cuartos como lo hacen en la NBA (cada cuarto, alrededor de un 25%), y de ahí sale la probabilidad de cada resultado, hándicap y total. Probado con 1.464 partidos ya jugados (con los datos de antes de cada uno): en todas las mitades y todos los cuartos acierta más que contar lo que pasó en los 10 últimos partidos de cada equipo. La 2ª mitad cuenta la prórroga y el 4º cuarto no, como en las casas de apuestas.</p>
-    <p><b>Rebotes, asistencias, triples y tapones.</b> Igual: cuántos hace cada equipo y cuántos concede, teniendo en cuenta contra quién jugó. Probado con unos 1.400 partidos ya jugados (con los datos de antes de cada uno): acierta más que contar en cuántos de los 10 últimos partidos pasó.</p>
+    <p><b>Rebotes, asistencias y triples.</b> Igual: cuántos hace cada equipo y cuántos concede, teniendo en cuenta contra quién jugó. Probado con unos 1.400 partidos ya jugados (con los datos de antes de cada uno): acierta más que contar en cuántos de los 10 últimos partidos pasó.</p>
     <p><b>Jugadores.</b> Se mira lo que hace cada jugador por minuto en sus últimos 15 a 25 partidos (según la estadística, suavizado con lo normal en su posición), con los minutos que suele jugar y con lo que concede el rival. Solo salen los que juegan ${PROT} minutos o más, como en las casas. Probado con unos 17.000 partidos de jugadores ya jugados: acierta más que contar en cuántos partidos lo hizo. En puntos y en puntos + rebotes + asistencias se mezcla además un 30% de lo que hizo en sus 10 últimos partidos y se tiene en cuenta que las figuras son más regulares: antes, en sus líneas por debajo de lo normal, el cálculo decía 79% y pasó un 90%, y sus cuotas salían más altas que las de las casas.</p>
     <p><b>Lo que no sabe:</b> si una estrella está lesionada o descansa ese día. Las casas sí lo tienen en cuenta, así que mira las bajas antes de apostar.</p>
     <p>La <b>cuota justa</b> es 100 entre la probabilidad (un 50% es una cuota de 2,00). Las casas se quedan un margen, así que la <b>cuota aproximada</b> que ves es la justa con el margen que suelen poner: a la probabilidad se le suman 3 puntos en las de equipos y 4,5 en las de jugadores (un 50% sale a 1,89 y a 1,83); en las de jugadores muy probables, algo más, como hacen las casas (un 80% paga 1,15). Como en las casas, el margen pesa más en las cuotas altas. En lo muy improbable se suma como mucho otro tanto (un 1% paga 50). Si en tu casa pagan más que la justa, la apuesta tiene valor.</p></details>
