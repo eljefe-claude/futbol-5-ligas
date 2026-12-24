@@ -102,15 +102,18 @@ function teamObj(id, t) {
 // En los partidos con prórroga las estadísticas son las de los 90 minutos, como en las apuestas.
 function conv(r, comp) {
   const ev = r.ev ?? [], et = !!r.et;
+  // ESPN pone 0 en todo (córners, faltas, tiros y posesión) cuando no tiene las estadísticas del partido: eso es
+  // que faltan, no que fueran 0 (un partido sin faltas ni tiros no existe)
+  const noSt = ['hs', 'as'].every(k => { const s = r[k] ?? {}; return !s.f && !s.sh && !s.pos; });
   const isG = e => 'GPO'.includes(e[1]), in90 = e => e[2] <= 2;
   const goalsOf = k => ev.filter(e => e[0] === k && isG(e));
   const ok = goalsOf('h').length === r.hg && goalsOf('a').length === r.ag; // minutos de los goles completos
   const side = k => {
     const s = r[k + 's'] ?? {}, mine = ev.filter(e => e[0] === k && in90(e)), ys = mine.filter(e => e[1] === 'Y'), pens = t => mine.filter(e => t.includes(e[1]));
-    const v = key => (et ? s[key + '90'] : s[key]) ?? null;
+    const v = key => noSt ? null : (et ? s[key + '90'] : s[key]) ?? null;
     return {
       g: et && ok ? goalsOf(k).filter(in90).length : k === 'h' ? r.hg : r.ag, g1: ok ? goalsOf(k).filter(e => e[2] === 1).length : null,
-      c: v('c'), c1: s.c1 ?? null, f: v('f'), f1: s.f1 ?? null, sot: v('sot'), sot1: s.sot1 ?? null, sh: v('sh'), sh1: s.sh1 ?? null,
+      c: v('c'), c1: noSt ? null : s.c1 ?? null, f: v('f'), f1: noSt ? null : s.f1 ?? null, sot: v('sot'), sot1: noSt ? null : s.sot1 ?? null, sh: v('sh'), sh1: noSt ? null : s.sh1 ?? null,
       y: ys.length, y1: ys.filter(e => e[2] === 1).length, rd: mine.filter(e => e[1] === 'R').length,
       // penaltis: pg goles de penalti; pa penaltis a favor (marcados o fallados)
       pg: ok ? pens('P').length : null, pg1: ok ? pens('P').filter(e => e[2] === 1).length : null,
@@ -1269,7 +1272,7 @@ setInterval(() => {
 // concede el otro (en las del partido, lo que pasa en los partidos de cada uno). Cada porcentaje se suaviza con
 // lo normal en la competición, como si hubiera SHR partidos más con el porcentaje de la liga: así 10 de 10 no
 // da una cuota de 1,00. Cuota justa = 1 / probabilidad. Las casas se quedan un margen: la cuota aproximada de
-// casa es la justa con MARGIN (un 6%) más de probabilidad.
+// casa es la justa con el margen que se quedan las casas (ver casa y oddOf).
 const SHR = 3, MARGIN = 1.06, BB = {};
 const BT = [['main', 'Goles y resultado'], ['cor', 'Córners'], ['tar', 'Tarjetas'], ['mas', 'Faltas, tiros y penaltis'], ['jug', 'Jugadores']];
 const BM = [
@@ -1325,7 +1328,9 @@ const avg2 = (x, y) => x == null || y == null ? null : (x + y) / 2;
 //  · la racha reciente (el 25% restante): sus últimos partidos, los que se eligen arriba.
 // Comparado con las cuotas de DraftKings de 105 partidos, este cálculo se queda a unos 4 puntos de su probabilidad
 // (contar solo victorias y goles de los 10 últimos partidos se quedaba a unos 8).
-const FORCE = .75, HL = 365, PROM = [.8, 1.2];
+// BTTSD: «ambos marcan» pasa algo más de lo que sale suponiendo que los goles de uno y otro van por separado (con 3.306
+// partidos: decía 53,4% y pasó un 55,7%); se sube un poco (en logit).
+const FORCE = .75, HL = 365, PROM = [.8, 1.2], GSH = .8, BTTSD = .09;
 const pois = (l, k) => { let p = Math.exp(-l); for (let i = 1; i <= k; i++) p *= l / i; return p; };
 const pOver = (l, th) => { let c = 0; for (let k = 0; k <= th; k++) c += pois(l, k); return 1 - c; };
 function ratings(L) {
@@ -1382,7 +1387,11 @@ function lam(c) {
   const rk = R.att[A] != null && R.att[B] != null, ra = rk ? mh * R.att[A] * R.def[B] : null, rb = rk ? ma * R.att[B] * R.def[A] : null;
   const mix = (r, f) => r == null ? f : f == null ? r : Math.pow(r, FORCE) * Math.pow(f, 1 - FORCE);
   const a = mix(ra, fa == null ? null : fa * hs), b = mix(rb, fb == null ? null : fb / hs);
-  return c._lam = a == null || b == null ? null : [a, b, R.h1];
+  if (a == null || b == null) return c._lam = null;
+  // el total, un 20% hacia la media de la liga (sin tocar el reparto entre los dos): con 3.306 partidos ya jugados,
+  // los partidos que el cálculo veía muy cerrados o muy abiertos lo eran menos (decía 38% en más de 2,5 y pasó un 51%)
+  const t = a + b, f = (2 * mu + GSH * (t - 2 * mu)) / t;
+  return c._lam = [a * f, b * f, R.h1];
 }
 function res3(c) {
   const l = lam(c); if (!l) return null;
@@ -1404,10 +1413,19 @@ function betCtx(lg, h, a, fixed) {
 // probando con unos 10.800 partidos ya jugados de 8 ligas (con los datos de antes de cada uno): acierta más que
 // contar en cuántos de sus 10 últimos partidos pasó.
 const SRP = { c: [120, 3], c1: [240, 6], y: [365, 6], y1: [365, 6], f: [120, 3], sot: [120, 3], pa: [365, 10] };
+// SFIT: [sT, kT, s1, k1]. Lo esperado se acerca a la media de la liga (s: 1 = nada, 0 = solo la media) y se le da más
+// o menos variación (k: la r de la binomial negativa se multiplica por k), en el total del partido (T) y en lo de cada
+// equipo (1). Probado con 3.304 partidos de 8 ligas (oct. 2025 - dic. 2026, cada uno con los datos de antes): el total
+// de córners, los córners y las amarillas de la 1ª parte y el penalti se adivinan muy poco (con la fuerza de cada
+// equipo tal cual, el cálculo acertaba menos que dar siempre la media de la liga: decía 18% y pasaba un 28%); lo de cada
+// equipo sí se adivina mejor, porque el que domina saca más córners y el otro menos, y el total cambia poco.
+const SFIT = { c: [.4, .55, .8, .7], c1: [.3, .4], y: [.6, 1, .7, 1], y1: [.2, .4], f: [.9, .7], sot: [.5, 1, .8, .7], pa: [.2] };
+const rAdj = (r, k = 1) => r ? r * k : k < 1 ? 60 * k / (1 - k) : null;
 const LGC = [76.18009172947146, -86.50532032941677, 24.01409824083091, -1.231739572450155, .1208650973866179e-2, -.5395239384953e-5];
 const lgam = x => { let y = x, t = x + 5.5, q = 1.000000000190015; t -= (x + .5) * Math.log(t); for (const g of LGC) q += g / ++y; return -t + Math.log(2.5066282746310005 * q / x); };
-const nbp = (mu, r, k) => r ? Math.exp(lgam(k + r) - lgam(r) - lgam(k + 1) + r * Math.log(r / (r + mu)) + k * Math.log(mu / (r + mu))) : pois(mu, k);
-const nbOver = (mu, th, r) => { let c = 0; for (let k = 0; k <= th; k++) c += nbp(mu, r, k); return 1 - c; };
+const nbp = (mu, r, k) => !(mu > 0) ? (k === 0 ? 1 : 0) : r ? Math.exp(lgam(k + r) - lgam(r) - lgam(k + 1) + r * Math.log(r / (r + mu)) + k * Math.log(mu / (r + mu))) : pois(mu, k);
+// sin nada esperado (mu 0) no pasa nunca (la fórmula daría 0 × infinito)
+const nbOver = (mu, th, r) => { if (!(mu > 0)) return 0; let c = 0; for (let k = 0; k <= th; k++) c += nbp(mu, r, k); return Math.max(0, 1 - c); };
 function sRatings(L, k) {
   const cache = L._sr ??= {}; if (k in cache) return cache[k];
   const [HL, K] = SRP[k], now = L.ms[0]?.dt?.getTime() ?? Date.now();
@@ -1441,7 +1459,8 @@ function sLam(c, k) {
   const R = sRatings(rateSrc(c.L, c.h, c.a), k);
   if (!R || R.att[c.h] == null || R.att[c.a] == null) return null;
   const neu = NEUTRAL(c.L.id), mh = neu ? Math.sqrt(R.mh * R.ma) : R.mh, ma = neu ? mh : R.ma;
-  return { a: mh * R.att[c.h] * R.def[c.a], b: ma * R.att[c.a] * R.def[c.h], rT: R.rT, r1: R.r1 };
+  const F = SFIT[k] ?? [1, 1, 1, 1], s1 = F[2] ?? 1, a = mh * R.att[c.h] * R.def[c.a], b = ma * R.att[c.a] * R.def[c.h];
+  return { a: mh + s1 * (a - mh), b: ma + s1 * (b - ma), T: mh + ma + F[0] * (a + b - mh - ma), rT: rAdj(R.rT, F[1]), r1: rAdj(R.r1, F[3] ?? 1) };
 }
 function statP(c, m, o) {
   if (m.kind === 'cw') {
@@ -1450,10 +1469,10 @@ function statP(c, m, o) {
     for (let i = 0; i <= 30; i++) { const qi = nbp(l.a, l.r1, i); for (let j = 0; j <= 30; j++) { const q = qi * nbp(l.b, l.r1, j); if (i > j) pa += q; else if (i === j) pe += q; } }
     return o === 'A' ? pa : o === 'eq' ? pe : Math.max(0, 1 - pa - pe);
   }
-  if (m.k === 'pen') { const l = sLam(c, 'pa'); if (!l) return null; const y = 1 - Math.exp(-(l.a + l.b)); return o === 'si' ? y : 1 - y; }
+  if (m.k === 'pen') { const l = sLam(c, 'pa'); if (!l) return null; const y = 1 - Math.exp(-l.T); return o === 'si' ? y : 1 - y; }
   const k = m.st + (m.p === '1' ? '1' : ''); if (!SRP[k] || !m.th) return null;
   const l = sLam(c, k); if (!l) return null;
-  const th = Math.floor(+o.slice(1)), ov = m.who === 'tot' ? nbOver(l.a + l.b, th, l.rT) : nbOver(m.who === 'A' ? l.a : l.b, th, l.r1);
+  const th = Math.floor(+o.slice(1)), ov = m.who === 'tot' ? nbOver(l.T, th, l.rT) : nbOver(m.who === 'A' ? l.a : l.b, th, l.r1);
   return o[0] === 'o' ? ov : 1 - ov;
 }
 // porcentaje de lo que pasó en los partidos elegidos arriba (sin suavizar): la media de los dos equipos
@@ -1491,7 +1510,7 @@ function betP(c, m, o) {
     p = { 1: p1, X: px, 2: p2, '1X': p1 + px, X2: px + p2, 12: p1 + p2 }[o];
   } else if (m.k === 'btts') {
     const l = lam(c); if (!l) return null;
-    const y = (1 - Math.exp(-l[0])) * (1 - Math.exp(-l[1]));
+    const y0 = (1 - Math.exp(-l[0])) * (1 - Math.exp(-l[1])), y = 1 / (1 + Math.exp(-(Math.log(y0 / (1 - y0)) + BTTSD)));
     p = o === 'si' ? y : 1 - y;
   } else if (m.st === 'g') {
     const l = lam(c); if (!l) return null;
@@ -1515,7 +1534,14 @@ function betP(c, m, o) {
   }
   return p == null ? null : Math.min(.99, Math.max(.01, p));
 }
-const casa = p => Math.max(1.01, 1 / (p * MARGIN));
+// Cuota de casa: como hacen las casas, a cada probabilidad se le suma su parte del margen: un 6% repartido entre las
+// opciones (3 puntos en las de dos opciones, 2 en resultado y en quién saca más córners, que tienen tres) y 4,5 puntos
+// en las de jugadores, donde las casas se quedan más. El margen pesa más en las cuotas altas, como en las casas: con un
+// 6% por igual, que marque un defensa al 5% pagaba 18,87; así paga 10,53, más cerca de lo que suelen dar. En lo muy
+// improbable (menos de lo que se suma) se suma como mucho otro tanto: un 0,5% paga 100 y no 20.
+const PADD = .045;
+const casa = (p, ad = (MARGIN - 1) / 2) => Math.max(1.01, 1 / Math.min(1, p + Math.min(ad, p)));
+const oddOf = (m, p) => casa(p, m?.isP ? PADD : m?.k === 'res' || m?.kind === 'cw' ? (MARGIN - 1) / 3 : (MARGIN - 1) / 2);
 const f2 = v => v.toLocaleString('es-ES', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 const eur = v => f2(v) + ' €';
 const qOf = v => { const n = parseFloat(String(v ?? '').replace(',', '.')); return n >= 1.01 && n < 10000 ? n : null; };
@@ -1529,7 +1555,17 @@ const pTxt = p => Math.round(p * 100) + '%';
 // 0,6). Se calcula suponiendo que juega. Probado con unos 21.000 partidos de jugadores ya jugados (cada uno con
 // los datos de antes del partido): acierta más que contar en cuántos partidos lo hizo, y las probabilidades
 // salen como pasan (lo que da un 25% pasa más o menos 1 de cada 4 veces).
-const PTOP = 10, PWIN = 15, PMIN = 6, PIX = { g: 2, as: 3, sh: 4, sot: 5, f: 6, y: 7 }, PKS = { g: 600, as: 600, y: 600, sot: 400, sh: 300, f: 300 }, POPP = { g: 'g', as: 'g', sot: 'sot', sh: 'sh' };
+// Revisado en dic. 2026 con 26.865 actuaciones de 8 ligas (cada una con los datos de antes): más suavizado en goles,
+// asistencias, tiros a puerta, faltas y sobre todo amarillas (una amarilla depende poco del jugador: con 600 minutos
+// a quien llevaba varias le daba un 27% y pasaba un 18%), los minutos de sus 10 últimos partidos, la binomial negativa
+// en tiros y faltas (PR) y una corrección final (PCAL, [a, b] sobre el logit) donde el cálculo se pasaba de seguro:
+// en faltas decía 8% y pasaba un 39%.
+const PTOP = 10, PWIN = 15, PMIN = 10, PIX = { g: 2, as: 3, sh: 4, sot: 5, f: 6, y: 7 }, PKS = { g: 1200, as: 1800, y: 3600, sot: 600, sh: 300, f: 450 }, POPP = { g: 'g', as: 'g', sot: 'sot', sh: 'sh' };
+// PFLOOR: suelo suave [f, k] en lo muy improbable, p → (p^k + f^k)^(1/k): hasta el que casi nunca tira, marca o ve
+// tarjeta lo hace a veces. Con 25.398 actuaciones: cuando el cálculo decía un 1,3% de marcar pasó un 2,8%; en «2 o más
+// tiros a puerta», 0,3% → 1,1%. En «2 goles o más» no hace falta (0,1% → 0,1%).
+const PFLOOR = { 'g0.5': [.03, 4], 'as0.5': [.03, 4], 'sh1.5': [.06, 4], 'sh2.5': [.02, 2], 'sot0.5': [.1, 6], 'sot1.5': [.01, 2], 'f1.5': [.08, 6], 'y0.5': [.08, 6] };
+const PR = { sh: 6, sot: 6, f: 6 }, PCAL = { 'f0.5': [.13, .6], 'f1.5': [-.46, .62], 'y0.5': [-.47, .68], 'sh0.5': [.12, .82], 'sh1.5': [-.04, .87], 'sot0.5': [-.11, .84] };
 // [opción, texto en el boleto, texto del botón]; «1 o más» es lo mismo que «más de 0,5»
 const pl = (x, w) => ['o' + x, `${x + .5} o más ${w}`, `${x + .5} o más`];
 const PBM = [
@@ -1584,7 +1620,11 @@ function pProb(c, m, o) {
   const w = ap.slice(0, PWIN), i = PIX[m.st], K = PKS[m.st], q = posPrior(c)[posIn(c.L, m.pid)];
   const min = w.reduce((x, z) => x + z.l[9], 0), tot = w.reduce((x, z) => x + (z.l[i] || 0), 0), prior = q?.min ? q[m.st] / q.min : tot / min;
   const r = (tot + K * prior) / (min + K) * (POPP[m.st] ? oppF(c.L, opp, POPP[m.st], c.sc) : 1), th = Math.floor(+o.slice(1)), mm = ap.slice(0, PMIN);
-  return Math.min(.99, Math.max(.01, mm.reduce((x, z) => x + pOver(r * z.l[9], th), 0) / mm.length));
+  let p = mm.reduce((x, z) => x + (z.l[9] > 0 ? nbOver(r * z.l[9], th, PR[m.st]) : 0), 0) / mm.length;
+  const cal = PCAL[m.st + o.slice(1)];
+  if (cal) { const q = Math.min(.999, Math.max(.001, p)); p = 1 / (1 + Math.exp(-(cal[0] + cal[1] * Math.log(q / (1 - q))))); }
+  const fl = PFLOOR[m.st + o.slice(1)]; if (fl) p = Math.pow(Math.pow(p, fl[1]) + Math.pow(fl[0], fl[1]), 1 / fl[1]);
+  return Math.min(.99, Math.max(.004, p));
 }
 // jugadores de un equipo con al menos 3 partidos (sin porteros): los habituales (han jugado alguno de los últimos
 // 5 partidos del equipo) y el resto
@@ -1625,7 +1665,7 @@ function slipItems() {
   return S.slip.map(b => {
     const m = mkOf(b.m), A = TT(b.h), B = TT(b.a), key = slipKey(b);
     if (!m || !C[b.lg]) return { b, key, A, B, m, miss: true };
-    const p = betP(betCtx(b.lg, b.h, b.a, true), m, b.o), est = p == null ? null : casa(p), q = qOf(b.q);
+    const p = betP(betCtx(b.lg, b.h, b.a, true), m, b.o), est = p == null ? null : oddOf(m, p), q = qOf(b.q);
     const nx = C[b.lg].next.find(n => n.h === b.h && n.a === b.a);
     return { b, key, A, B, m, p, est, fair: p == null ? null : 1 / p, q, odd: q ?? est, lab: betOpts(m, A, B).find(o => o[0] === b.o)?.[1] ?? b.o,
       when: [C[b.lg].short, nx ? ndt(nx) : ''].filter(Boolean).join(' · ') };
@@ -1674,7 +1714,7 @@ function vBets(L) {
   // cada botón: la cuota (fija) y el porcentaje de veces que pasó en los partidos elegidos arriba
   const btn = (m, o, lab, short) => {
     const p = betP(cF, m, o), h = histP(c, m, o), key = [L.id, ca, cb, m.k, o].join('|');
-    return `<button type="button" class="bo" data-bet="${esc(key)}" aria-pressed="${inSlip.has(key)}" ${p == null ? 'disabled' : ''} aria-label="${esc(`${mName(m, A, B)}: ${lab}. ${p == null ? 'Sin datos' : `Cuota aproximada ${f2(casa(p))}`}${h == null ? '' : `. Se dio en el ${pTxt(h)} de los partidos elegidos`}`)}"><span>${esc(short ?? lab)}</span><b class="num">${p == null ? '—' : f2(casa(p))}</b><small>${h == null ? '' : pTxt(h)}</small></button>`;
+    return `<button type="button" class="bo" data-bet="${esc(key)}" aria-pressed="${inSlip.has(key)}" ${p == null ? 'disabled' : ''} aria-label="${esc(`${mName(m, A, B)}: ${lab}. ${p == null ? 'Sin datos' : `Cuota aproximada ${f2(oddOf(m, p))}`}${h == null ? '' : `. Se dio en el ${pTxt(h)} de los partidos elegidos`}`)}"><span>${esc(short ?? lab)}</span><b class="num">${p == null ? '—' : f2(oddOf(m, p))}</b><small>${h == null ? '' : pTxt(h)}</small></button>`;
   };
   const cards = tab === 'jug' ? playersTab(L, cF, A, B, btn) : BM.filter(m => m.t === tab).map(m => `<article class="card bmk"><h3>${esc(mName(m, A, B))}</h3>${m.th
     ? m.th.map(x => `<div class="bou"><span class="bl num">${f1(x)}</span>${btn(m, 'o' + x, `Más de ${f1(x)}`, 'Más')}${btn(m, 'u' + x, `Menos de ${f1(x)}`, 'Menos')}</div>`).join('')
@@ -1698,9 +1738,9 @@ function vBets(L) {
     <details class="card bhow"><summary>¿Cómo se calcula la cuota?</summary>
     <p>La cuota es fija: no depende de los botones de arriba. Esos botones solo cambian el porcentaje que sale al lado de cada cuota, que es en cuántos de los partidos elegidos se dio (la media de los dos equipos).</p>
     <p><b>Resultado y goles.</b> Se calculan los goles que se espera que marque cada equipo y, con ellos, la probabilidad de cada marcador (1-0, 1-1, 2-1…). Los goles esperados salen sobre todo (tres cuartas partes) de la fuerza de cada equipo en ${esc(L.short)} durante el último año, teniendo en cuenta contra quién jugó: ganar al líder vale más que ganar al último. El resto sale de sus 10 últimos partidos. Comparado con las cuotas de una casa de apuestas grande en 105 partidos, se queda a unos 4 puntos de su probabilidad.</p>
-    <p><b>Córners, tarjetas, faltas, tiros y penaltis.</b> Igual: cuántos saca o hace cada equipo y cuántos concede, teniendo en cuenta contra quién jugó y con los partidos recientes pesando más. Probado con unos 10.800 partidos ya jugados (con los datos de antes de cada uno): acierta más que contar en cuántos de los 10 últimos partidos pasó.</p>
-    <p><b>Jugadores.</b> Se mira lo que hace cada jugador por minuto en sus últimos ${PWIN} partidos jugados (suavizado con lo normal en su posición), con los minutos que suele jugar (unos días juega el partido entero y otros sale al final) y, en goles, asistencias y tiros, con lo que concede el rival. Probado con unos 21.000 partidos de jugadores ya jugados: las probabilidades salen como luego pasan.</p>
-    <p>La <b>cuota justa</b> es 100 entre la probabilidad (un 50% es una cuota de 2,00). Las casas se quedan un margen, así que la <b>cuota aproximada</b> que ves es la justa con un 6% menos: es la que más se parece a la de una casa. Si en tu casa pagan más que la justa, la apuesta tiene valor.</p></details>
+    <p><b>Córners, tarjetas, faltas, tiros y penaltis.</b> Igual: cuántos saca o hace cada equipo y cuántos concede, teniendo en cuenta contra quién jugó y con los partidos recientes pesando más. En los totales del partido (sobre todo córners, córners y amarillas de la 1ª parte y penaltis) se acerca bastante a lo normal en la liga: probado con 3.304 partidos ya jugados de 8 ligas (con los datos de antes de cada uno), el total cambia mucho menos de un partido a otro de lo que dice la fuerza de cada equipo, porque el que domina saca más córners y el otro menos.</p>
+    <p><b>Jugadores.</b> Se mira lo que hace cada jugador por minuto en sus últimos ${PWIN} partidos jugados (suavizado con lo normal en su posición), con los minutos que suele jugar (unos días juega el partido entero y otros sale al final) y, en goles, asistencias y tiros, con lo que concede el rival. Revisado con 26.865 partidos de jugadores ya jugados de 8 ligas: las probabilidades salen como luego pasan. En amarillas y faltas cuenta poco el jugador y mucho lo normal: un jugador con varias amarillas no ve otra tanto como parece.</p>
+    <p>La <b>cuota justa</b> es 100 entre la probabilidad (un 50% es una cuota de 2,00). Las casas se quedan un margen, así que la <b>cuota aproximada</b> que ves es la justa con el margen que suelen poner: a la probabilidad se le suman 3 puntos en las apuestas de dos opciones (más o menos, sí o no), 2 en las de tres (resultado, quién saca más córners) y 4,5 en las de jugadores. Un 50% sale a 1,89. Como en las casas, el margen pesa más en las cuotas altas. En lo muy improbable se suma como mucho otro tanto (un 1% paga 50). Si en tu casa pagan más que la justa, la apuesta tiene valor.</p></details>
     <button type="button" class="more ato" data-nxc="${esc(ca)}|${esc(cb)}">${ICON.bars}Ver las estadísticas de este partido en Analizar</button>
   </div>${slipCard()}</div></section>
   ${n ? `<div class="sbar"><button type="button" data-sgo>${ICON.ticket}<span>Boleto · ${plural(n, 'apuesta')}</span><b>${tot.length ? (S.bm === 'c' ? 'Cuota ' + f2(tot.reduce((a, x) => a * x.odd, 1)) : eur(tot.reduce((a, x) => a + stake() * x.odd, 0))) : ''}</b></button></div>` : ''}`;

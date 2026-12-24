@@ -935,7 +935,7 @@ setInterval(() => {
 // se queda a unos 3 puntos del suyo y el total, a unos 4.
 // Rebotes, asistencias, triples, robos y tapones: igual, la fuerza de cada equipo y la distribución de Poisson
 // (o la binomial negativa si varían más). Probado con unos 1.400 partidos: acierta más que contar los 10 últimos.
-const MARGIN = 1.06, HLP = 90, KP = 4, B2B = 1.5, OTC = .0456;
+const MARGIN = 1.06, HLP = 90, KP = 4, B2B = 1.5, OTC = .0456, MUHL = 20;
 const SIG = { m: 13.5, t: 18.5, team: 12 };
 // mitades y cuartos: desviación típica de la diferencia (m), del total (t) y de los puntos de un equipo (team),
 // medidas con 1.464 partidos y la fuerza de los equipos de antes de cada uno. La 2ª mitad cuenta la prórroga.
@@ -946,12 +946,12 @@ const Phi = x => { const t = 1 / (1 + .2316419 * Math.abs(x)), y = .3989423 * Ma
 const LGC = [76.18009172947146, -86.50532032941677, 24.01409824083091, -1.231739572450155, .1208650973866179e-2, -.5395239384953e-5];
 const lgam = x => { let y = x, t = x + 5.5, q = 1.000000000190015; t -= (x + .5) * Math.log(t); for (const g of LGC) q += g / ++y; return -t + Math.log(2.5066282746310005 * q / x); };
 const pois = (l, k) => l > 0 ? Math.exp(-l + k * Math.log(l) - lgam(k + 1)) : k === 0 ? 1 : 0;
-const nbp = (mu, r, k) => r ? Math.exp(lgam(k + r) - lgam(r) - lgam(k + 1) + r * Math.log(r / (r + mu)) + k * Math.log(mu / (r + mu))) : pois(mu, k);
+const nbp = (mu, r, k) => !(mu > 0) ? (k === 0 ? 1 : 0) : r ? Math.exp(lgam(k + r) - lgam(r) - lgam(k + 1) + r * Math.log(r / (r + mu)) + k * Math.log(mu / (r + mu))) : pois(mu, k);
 const nbOver = (mu, th, r) => { if (!(mu > 0)) return 0; let c = 0; for (let k = 0; k <= th; k++) c += nbp(mu, r, k); return Math.max(0, 1 - c); };
 function ratings() {
   if (L._rt) return L._rt;
   const now = L.ms[0]?.dt.getTime() ?? Date.now();
-  const rows = L.ms.map(m => ({ h: m.h, a: m.a, hp: m.st.h.p, ap: m.st.a.p, w: Math.exp(-(now - m.dt) / 864e5 / HLP) })).filter(r => r.w > .01);
+  const rows = L.ms.map(m => ({ h: m.h, a: m.a, hp: m.st.h.p, ap: m.st.a.p, t: m.dt.getTime(), w: Math.exp(-(now - m.dt) / 864e5 / HLP) })).filter(r => r.w > .01);
   const W = sum(rows.map(r => r.w)) || 1, mu = sum(rows.map(r => r.w * (r.hp + r.ap))) / (2 * W);
   let H = sum(rows.map(r => r.w * (r.hp - r.ap))) / W / 2;
   const o = {}, df = {}; for (const r of rows) { o[r.h] = o[r.a] = df[r.h] = df[r.a] = 0; }
@@ -966,9 +966,16 @@ function ratings() {
     H = sum(rows.map(r => r.w * ((r.hp - r.ap) - (o[r.h] + df[r.a]) + (o[r.a] + df[r.h])))) / W / 2;
   }
   // qué parte de los puntos del partido (con la prórroga) llega en cada mitad y en cada cuarto
-  const last = L.ms.slice(0, 600), tot = sum(last.map(m => m.st.h.p + m.st.a.p)) || 1, sh = {};
-  for (const p in PERI) sh[p] = sum(last.map(m => V(m.st.h, 'p', p) + V(m.st.a, 'p', p))) / tot;
-  return L._rt = { mu, H, o, df, sh };
+  // por separado para el de casa y el de fuera: el de casa saca su ventaja en el 1er y el 3er cuarto (con los titulares) y
+  // casi nada en el 2º (en 1.669 partidos, +0,7 y +0,6 puntos frente a 0,0 en el 2º)
+  const last = L.ms.filter(m => m.st.h.q.length >= 4 && m.st.a.q.length >= 4).slice(0, 1200), sh = {};
+  const th = sum(last.map(m => m.st.h.p)) || 1, ta = sum(last.map(m => m.st.a.p)) || 1;
+  for (const p in PERI) sh[p] = [sum(last.map(m => V(m.st.h, 'p', p))) / th, sum(last.map(m => V(m.st.a, 'p', p))) / ta];
+  // lo normal en la NBA cambia a lo largo de la temporada: se mide con los partidos más recientes (media vida MUHL días).
+  // Con 1.359 partidos ya jugados, con 90 días el cálculo se pasaba en 1 punto por partido (2,2 esta temporada) y
+  // fallaba algo más (error de 18,97 puntos en el total frente a 18,89).
+  const w2 = rows.map(r => Math.exp(-(now - r.t) / 864e5 / MUHL)), mu2 = sum(rows.map((r, i) => w2[i] * (r.hp + r.ap))) / (2 * sum(w2) || 1);
+  return L._rt = { mu: mu2, H, o, df, sh };
 }
 // día de un partido según la hora de allí (para saber si un equipo juega dos días seguidos)
 const usDay = d => Math.floor(d.getTime() / 864e5 - .3);
@@ -1046,14 +1053,16 @@ const BM = [
 ];
 const BMK = Object.fromEntries(BM.map(m => [m.k, m]));
 const mName = (m, A, B) => m.n.replace('{A}', A.n).replace('{B}', B.n);
-const shareOf = (e, per) => per && per !== 'ft' ? e.sh[per] ?? .25 : 1;
+// parte de los puntos de cada equipo [casa, fuera] que llega en ese periodo
+const shareOf = (e, per) => per && per !== 'ft' ? e.sh[per] ?? [.25, .25] : [1, 1];
+const perE = (e, per) => { const [x, y] = shareOf(e, per); return { a: e.eh * x, b: e.ea * y, mg: e.eh * x - e.ea * y }; };
 // lo esperado de un mercado de líneas (puntos con la normal; el resto con la fuerza de cada equipo)
 function muOf(c, m) {
-  if (m.st === 'p') { const e = expect(c); if (!e) return null; return (m.who === 'A' ? e.eh : m.who === 'B' ? e.ea : e.tot) * shareOf(e, m.per); }
+  if (m.st === 'p') { const e = expect(c); if (!e) return null; const q = perE(e, m.per); return m.who === 'A' ? q.a : m.who === 'B' ? q.b : q.a + q.b; }
   const l = sLam(c, m.st); return l ? (m.who === 'A' ? l.a : m.who === 'B' ? l.b : l.a + l.b) : null;
 }
 function linesOf(c, m) {
-  if (m.kind === 'hc') { const e = expect(c); if (!e) return []; const x = Math.floor(-e.mg * shareOf(e, m.per)) + .5; return [x - m.step, x, x + m.step]; }
+  if (m.kind === 'hc') { const e = expect(c); if (!e) return []; const x = Math.floor(-perE(e, m.per).mg) + .5; return [x - m.step, x, x + m.step]; }
   const mu = muOf(c, m); if (mu == null) return [];
   const x = Math.floor(mu) + .5, n = m.nl ?? 1, out = [];
   for (let i = -n; i <= n; i++) if (x + i * m.step > 0) out.push(x + i * m.step);
@@ -1086,7 +1095,7 @@ function betP(c, m, o) {
     p = o[0] === 'o' ? ov : 1 - ov;
   } else {
     const e = expect(c); if (!e) return null;
-    const sh = shareOf(e, m.per), mg = e.mg * sh;
+    const mg = perE(e, m.per).mg;
     if (m.kind === 'ml') { const pa = Phi(e.mg / SIG.m); p = o === '1' ? pa : 1 - pa; }
     else if (m.kind === 'hc') { const pa = Phi((mg + +o.slice(1)) / sigOf(m.per, 'm')); p = o[0] === 'A' ? pa : 1 - pa; }
     else if (m.kind === 'yn') { const y = OTC * Math.exp(-e.mg * e.mg / (2 * SIG.m * SIG.m)); p = o === 'si' ? y : 1 - y; }
@@ -1129,7 +1138,7 @@ function histP(c, m, o) {
 // jugadores). Al 50% sale 1,89 en equipos y 1,83 en jugadores, y el margen pesa más en las cuotas altas: un 20% paga
 // 4,35 y no 4,72, y un 80%, 1,20 y no 1,18; así quedan las de DraftKings en el ganador (-450 y +350 a 80/20).
 const PMARGIN = 1.09;
-const casa = (p, M = MARGIN) => Math.max(1.01, 1 / Math.min(1, p + (M - 1) / 2));
+const casa = (p, M = MARGIN) => Math.max(1.01, 1 / Math.min(1, p + Math.min((M - 1) / 2, p)));
 const oddOf = (m, p) => casa(p, m?.isP ? PMARGIN : MARGIN);
 const f2 = v => v.toLocaleString('es-ES', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 const eur = v => f2(v) + ' €';
@@ -1472,7 +1481,7 @@ function vBets() {
     <p><b>Rebotes, asistencias, triples, robos y tapones.</b> Igual: cuántos hace cada equipo y cuántos concede, teniendo en cuenta contra quién jugó. Probado con unos 1.400 partidos ya jugados (con los datos de antes de cada uno): acierta más que contar en cuántos de los 10 últimos partidos pasó.</p>
     <p><b>Jugadores.</b> Se mira lo que hace cada jugador por minuto en sus últimos 15 a 25 partidos (según la estadística, suavizado con lo normal en su posición), con los minutos que suele jugar y con lo que concede el rival. Solo salen los que juegan ${PROT} minutos o más, como en las casas. Probado con unos 17.000 partidos de jugadores ya jugados: acierta más que contar en cuántos partidos lo hizo. En puntos y en puntos + rebotes + asistencias se mezcla además un 30% de lo que hizo en sus 10 últimos partidos y se tiene en cuenta que las figuras son más regulares: antes, en sus líneas por debajo de lo normal, el cálculo decía 79% y pasó un 90%, y sus cuotas salían más altas que las de las casas.</p>
     <p><b>Lo que no sabe:</b> si una estrella está lesionada o descansa ese día. Las casas sí lo tienen en cuenta, así que mira las bajas antes de apostar.</p>
-    <p>La <b>cuota justa</b> es 100 entre la probabilidad (un 50% es una cuota de 2,00). Las casas se quedan un margen, así que la <b>cuota aproximada</b> que ves es la justa con el margen que suelen poner: a la probabilidad se le suman 3 puntos en las de equipos y 4,5 en las de jugadores (un 50% sale a 1,89 y a 1,83). Como en las casas, el margen pesa más en las cuotas altas. Si en tu casa pagan más que la justa, la apuesta tiene valor.</p></details>
+    <p>La <b>cuota justa</b> es 100 entre la probabilidad (un 50% es una cuota de 2,00). Las casas se quedan un margen, así que la <b>cuota aproximada</b> que ves es la justa con el margen que suelen poner: a la probabilidad se le suman 3 puntos en las de equipos y 4,5 en las de jugadores (un 50% sale a 1,89 y a 1,83). Como en las casas, el margen pesa más en las cuotas altas. En lo muy improbable se suma como mucho otro tanto (un 1% paga 50). Si en tu casa pagan más que la justa, la apuesta tiene valor.</p></details>
     <button type="button" class="more ato" data-nxc="${esc(ca)}|${esc(cb)}">${ICON.bars}Ver las estadísticas de este partido en Analizar</button>
   </div>${slipCard()}</div></section>
   ${n ? `<div class="sbar"><button type="button" data-sgo>${ICON.ticket}<span>Boleto · ${plural(n, 'apuesta')}</span><b>${tot.length ? (S.bm === 'c' ? 'Cuota ' + f2(tot.reduce((a, x) => a * x.odd, 1)) : eur(tot.reduce((a, x) => a + stake() * x.odd, 0))) : ''}</b></button></div>` : ''}`;

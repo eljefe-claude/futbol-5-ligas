@@ -127,6 +127,13 @@ function roundOf(ev, type) {
   return /promotion|relegation|playoff|play-off|semifinal|final/.test(slug) ? slug : undefined;
 }
 
+// ESPN pone 0 en todo (córners, faltas, tiros y posesión) cuando no tiene las estadísticas de un partido: se guardan
+// como que faltan (null), porque un partido sin faltas ni tiros no existe
+function clearNoStats(m) {
+  if (![m.hs, m.as].every(s => s && !s.f && !s.sh && !s.pos)) return false;
+  for (const s of [m.hs, m.as]) for (const k in s) s[k] = null;
+  return true;
+}
 // Un partido del scoreboard -> registro compacto
 function parseEvent(ev, type, teams) {
   const c = ev.competitions?.[0];
@@ -164,6 +171,7 @@ function parseEvent(ev, type, teams) {
     for (const e of ev2) if (e[1] === 'O') e[0] = e[0] === 'h' ? 'a' : 'h';
   }
   const m = { id: String(ev.id), d: ev.date, s: ev.season?.year, h: String(H.team.id), a: String(A.team.id), hg, ag, hs: st(H), as: st(A), ev: ev2 };
+  clearNoStats(m);
   const r = roundOf(ev, type);
   if (r) m.r = r;
   if ((c.status?.period ?? 2) > 2) m.et = 1; // hubo prórroga
@@ -462,6 +470,7 @@ async function updateComp([id, name, short, country, type, past, lg]) {
   const t0 = Date.now(), r0 = requests;
   const prev = read(`${id}.json`) ?? {};
   const have = new Map((prev.matches ?? []).map(m => [m.id, m]));
+  for (const m of have.values()) clearNoStats(m);
   const teams = prev.teams ?? {};
   const fresh = prev.v !== VERSION; // formato anterior: se vuelve a procesar todo
   const years = new Set(fresh ? [] : prev.years ?? []);
