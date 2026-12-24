@@ -633,9 +633,13 @@ section.home p.hsub{margin:8px 0 0;color:var(--mut);font-size:16px}
 .gl .gh{display:flex;flex-wrap:wrap;gap:4px 10px;font-size:12.5px;color:var(--mut)}
 .gl .gh em{font-style:normal;font-weight:700;color:var(--hi)}
 .gl .bo{min-height:44px}
+.gl .gbtn{display:grid;gap:5px}
+.gsw{display:inline-flex;align-items:center;justify-content:center;gap:5px;min-height:32px;padding:0 10px;border:1px solid var(--line);border-radius:8px;background:transparent;color:var(--mut);font:600 12.5px/1 Barlow,sans-serif;cursor:pointer}
+.gsw svg{width:14px;height:14px;flex:none}
+.gsw:hover{color:var(--hi);border-color:var(--mut)}
 @media(max-width:560px){
  .gl li{grid-template-columns:1.6em minmax(0,1fr);padding:10px}
- .gl .bo{grid-column:2}
+ .gl .gbtn{grid-column:2;grid-template-columns:minmax(0,1fr) auto}
  .gl .gn{font-size:19px}
 }
 .gctl{display:flex;flex-wrap:wrap;gap:10px 18px;margin:14px 0 16px}
