@@ -663,6 +663,18 @@ section.home p.hsub{margin:8px 0 0;color:var(--mut);font-size:16px}
 .gtab th{font-weight:600;color:var(--mut);font-size:12.5px}
 .gapx{margin:10px 0 0;font-size:13.5px;line-height:1.4;color:var(--mut)}
 .gwarn{margin:10px 0 0;padding:8px 12px;border-radius:10px;border:1px solid color-mix(in srgb,#e0a100 45%,var(--line));background:color-mix(in srgb,#e0a100 12%,var(--card));font-size:13.5px;line-height:1.4}
+/* avisos de jugadores (bajas, dudas, alineación) y de porcentajes con pocos partidos */
+.avis{display:inline-block;margin-left:6px;padding:1px 6px;border-radius:5px;font-size:11px;font-weight:700;vertical-align:1px}
+.avis.l1{background:color-mix(in srgb,#e0a100 22%,var(--card));color:light-dark(#7a5600,#f3c44d)}
+.avis.l2{background:color-mix(in srgb,#d64545 22%,var(--card));color:light-dark(#9b1c1c,#ff9a9a)}
+.avis.l0{background:color-mix(in srgb,#2e9e5b 22%,var(--card));color:light-dark(#1d6b3c,#7fdca3)}
+.avt{display:block;font-size:12px;line-height:1.35}
+.bpn .avt.l1,.slt .avt.l1,.avt.l1{color:light-dark(#7a5600,#f3c44d)}
+.bpn .avt.l2,.slt .avt.l2,.avt.l2{color:light-dark(#9b1c1c,#ff9a9a)}
+.bpn .avt.l0,.slt .avt.l0,.avt.l0{color:light-dark(#1d6b3c,#7fdca3)}
+.gl .gwn,.gl .gok{display:block;padding:2px 0 2px 8px;border-left:3px solid #e0a100;font-size:12.5px;line-height:1.35;color:light-dark(#7a5600,#f3c44d)}
+.gl .gwn.l2{border-color:#d64545;color:light-dark(#9b1c1c,#ff9a9a)}
+.gl .gok{border-color:#2e9e5b;color:light-dark(#1d6b3c,#7fdca3)}
 /* la tarjeta o la ficha a la que lleva «Analizar» del generador se marca un momento; gnote: de dónde sale su porcentaje */
 .gnote{margin:0 0 10px;padding:8px 10px;border-radius:8px;background:color-mix(in srgb,var(--hi) 10%,var(--card));font-size:13px;line-height:1.4}
 .gfl{animation:gfl 2.4s ease-out}

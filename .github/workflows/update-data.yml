@@ -35,6 +35,10 @@ jobs:
         continue-on-error: true
         run: node update-nba.cjs
 
+      - name: Descargar el parte de lesiones de la NBA
+        continue-on-error: true
+        run: node update-injuries.cjs
+
       - name: Descargar las cuotas de la casa (DraftKings)
         continue-on-error: true
         run: node update-odds.cjs
