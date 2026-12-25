@@ -546,6 +546,10 @@ dialog::backdrop{background:rgba(0,0,0,.55)}
 .str.big b{font-size:24px;color:var(--hi)}
 .slip p.snote,.stot p.snote{margin:0;font-size:12.5px}
 .swarn{margin:0;padding:8px 10px;border-radius:8px;background:color-mix(in oklab,#f5c518 14%,var(--card));border:1px solid color-mix(in oklab,#f5c518 45%,var(--line));font-size:13px}
+/* boleto: apuestas del mismo jugador y sistema */
+.rtag{display:inline-block;justify-self:start;margin-top:2px;padding:1px 7px;border-radius:999px;font-size:11.5px;font-weight:600;background:color-mix(in oklab,#e8590c 16%,var(--card));border:1px solid color-mix(in oklab,#e8590c 50%,var(--line))}
+.relb{display:grid;gap:6px;margin:8px 0}
+.sysb{display:flex;flex-wrap:wrap;align-items:center;gap:6px 10px;margin-top:8px;font-size:13px}
 .val{font-style:normal;font-weight:600;font-size:12px;color:var(--hi)}
 .bhow summary{cursor:pointer;font-weight:600}
 .bhow p{margin:8px 0 0;font-size:13.5px}

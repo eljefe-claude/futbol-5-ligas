@@ -270,7 +270,7 @@ const KEY = 'golmetria-espn-v1';
 const S = { lg: 'esp.1', lc: {}, ab: {}, t: {}, cs: {}, rs: {}, cj: {}, cv: {}, cl: {}, cn: {}, cu: {}, n: 10, scope: 'all', venue: 'all', show: ['gf', 'ga', 'pg', 'pt', 'ct', 'cw', 'cf', 'yf', 'sf', 'ff'], per: {}, open: null,
   tn: 10, tv: 'all', tm: 'ct', ts: 'min', pn: 0, pt: '', pp: '', ps: 'g', plim: 30, pl: null, dk: 'sot', dx: null,
   sqt: 0, xp: null, dn: 10, dv: 'pct', ds: 'all', coAll: false, lrow: '*', at: 'st', hid: [],
-  slip: [], bm: 'c', bs: 10, bn: 10, bv: 'all', bt: 'main', bpm: 'g', bpx: false, bx: 'm', gl: [], gds: [], gg: [], gn: 10, gp: 90, gt: 'all', gou: 'all', gst: [], gpe: 'all', gav: 'all', gx: [], gord: [], gsig: '' };
+  slip: [], bm: 'c', bk: 0, bs: 10, bn: 10, bv: 'all', bt: 'main', bpm: 'g', bpx: false, bx: 'm', gl: [], gds: [], gg: [], gn: 10, gp: 90, gt: 'all', gou: 'all', gst: [], gpe: 'all', gav: 'all', gx: [], gord: [], gsig: '' };
 try { const o = JSON.parse(localStorage.getItem(KEY) || '{}'); if (o && typeof o === 'object') Object.assign(S, o); } catch (e) { /* sin localStorage */ }
 for (const k of ['lc', 'ab', 't', 'cs', 'rs', 'cj', 'cv', 'cl', 'cn', 'per', 'cu']) if (!S[k] || typeof S[k] !== 'object' || Array.isArray(S[k])) S[k] = {};
 const save = () => { try { localStorage.setItem(KEY, JSON.stringify({ ...S, pl: null, open: null, xp: null })); } catch (e) { /* nada */ } };
@@ -286,7 +286,8 @@ if (!Array.isArray(S.hid)) S.hid = []; // estadísticas destacadas que se han qu
 // boleto de Apuestas: [{ lg, h, a, m (mercado), o (opción), q (cuota escrita a mano, opcional) }]
 if (!Array.isArray(S.slip)) S.slip = [];
 S.slip = S.slip.filter(b => b && typeof b === 'object' && ['lg', 'h', 'a', 'm', 'o'].every(k => typeof b[k] === 'string')).slice(0, 40);
-if (!['c', 'm'].includes(S.bm)) S.bm = 'c';
+if (!['c', 's', 'm'].includes(S.bm)) S.bm = 'c';
+if (!Number.isInteger(S.bk)) S.bk = 0;
 if (![5, 10, 0].includes(S.bn)) S.bn = 10;
 if (!['all', 'split'].includes(S.bv)) S.bv = 'all';
 if (!['g', 'as', 'sot', 'sh', 'f', 'y'].includes(S.bpm)) S.bpm = 'g';
@@ -1813,15 +1814,248 @@ function slipItems() {
       when: [C[b.lg].short, nx ? ndt(nx) : ''].filter(Boolean).join(' · ') };
   });
 }
+/* ---------- Boleto: apuestas del mismo jugador ---------- */
+// En las casas no se pueden meter en la misma combinada dos apuestas de un mismo jugador (sus triples y sus
+// asistencias, por ejemplo) ni dos líneas de la misma apuesta: el cupón lo pasa a sistema (combinadas más pequeñas, con
+// como mucho una de cada jugador o apuesta) o a sencillas. Las de un mismo partido sí se pueden combinar. Con «Crear apuesta» (Bet Builder), si la casa
+// lo tiene para ese partido, sí se juntan las de un jugador, con una cuota propia, más baja que multiplicarlas porque
+// dependen unas de otras: aquí se da como referencia.
+// Esa cuota se calcula así: cada apuesta, con la probabilidad que da su cuota (1 / cuota, con el margen de la casa), y la
+// de que salgan todas a la vez con una cópula normal (cada apuesta es una variable normal y cada dos, tan ligadas como en
+// nuestros partidos: ver RPP y las demás); la cuota es 1 / esa probabilidad. Sin ligar, es multiplicarlas.
+const nCdf = x => { const t = 1 / (1 + .3275911 * Math.abs(x) / Math.SQRT2), y = 1 - (((((1.061405429 * t - 1.453152027) * t) + 1.421413741) * t - .284496736) * t + .254829592) * t * Math.exp(-x * x / 2); return x >= 0 ? (1 + y) / 2 : (1 - y) / 2; };
+function nInv(p) {
+  if (p <= 0) return -9; if (p >= 1) return 9;
+  if (p > .97575) return -nInv(1 - p);
+  if (p < .02425) { const q = Math.sqrt(-2 * Math.log(p)); return (((((-.007784894002430293 * q - .3223964580411365) * q - 2.400758277161838) * q - 2.549732539343734) * q + 4.374664141464968) * q + 2.938163982698783) / ((((.007784695709041462 * q + .3224671290700398) * q + 2.445134137142996) * q + 3.754408661907416) * q + 1); }
+  const q = p - .5, r = q * q;
+  return (((((-39.69683028665376 * r + 220.9460984245205) * r - 275.9285104469687) * r + 138.357751867269) * r - 30.66479806614716) * r + 2.506628277459239) * q / (((((-54.47609879822406 * r + 161.5858368580409) * r - 155.6989798598866) * r + 66.80131188771972) * r - 13.28068155288572) * r + 1);
+}
+function chol(A) {
+  const n = A.length, L = A.map(() => new Array(n).fill(0));
+  for (let i = 0; i < n; i++) for (let j = 0; j <= i; j++) {
+    let s = A[i][j]; for (let k = 0; k < j; k++) s -= L[i][k] * L[j][k];
+    if (i === j) { if (s <= 1e-9) return null; L[i][i] = Math.sqrt(s); } else L[i][j] = s / L[j][j];
+  }
+  return L;
+}
+// probabilidad de que salgan todas: ps, la de cada una; R, la correlación de cada dos (ya con el signo de cada una)
+const JPC = new Map();
+function jointP(ps, R) {
+  const k = ps.length; if (!k) return 1; if (k === 1) return ps[0];
+  const key = ps.map(p => p.toFixed(4)).join(',') + '|' + R.map(r => r.map(v => v.toFixed(3)).join(',')).join(';');
+  if (JPC.has(key)) return JPC.get(key);
+  const c = ps.map(p => nInv(1 - p));
+  let v;
+  if (k === 2) {
+    // dos: exacta (integral de la primera por la probabilidad de la segunda, con Simpson)
+    const r = Math.max(-.999, Math.min(.999, R[0][1])), s = Math.sqrt(1 - r * r), n = 400, hi = Math.max(c[0] + 1, 8.5), h = (hi - c[0]) / n;
+    let acc = 0;
+    for (let i = 0; i <= n; i++) { const x = c[0] + i * h; acc += (i === 0 || i === n ? 1 : i % 2 ? 4 : 2) * Math.exp(-x * x / 2) * (1 - nCdf((c[1] - r * x) / s)); }
+    v = acc * h / 3 / Math.sqrt(2 * Math.PI);
+  } else {
+    // más: por sorteo, siempre con la misma semilla (así no cambia al volver a pintar)
+    let L = null;
+    for (let i = 0, f = 1; !L && i < 60; i++, f *= .95) L = chol(R.map((r, a) => r.map((x, b) => a === b ? 1 : x * f)));
+    L ??= R.map((r, a) => r.map((x, b) => +(a === b)));
+    let sd = 20261225;
+    const rnd = () => { sd = sd + 0x6D2B79F5 | 0; let t = Math.imul(sd ^ sd >>> 15, 1 | sd); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; };
+    const N = 40000, z = new Float64Array(k + 1);
+    let hit = 0;
+    for (let n = 0; n < N; n++) {
+      for (let i = 0; i < k; i += 2) { const u = rnd() || 1e-12, w = 2 * Math.PI * rnd(), m = Math.sqrt(-2 * Math.log(u)); z[i] = m * Math.cos(w); z[i + 1] = m * Math.sin(w); }
+      let ok = true;
+      for (let i = 0; i < k && ok; i++) { let s = 0; for (let j = 0; j <= i; j++) s += L[i][j] * z[j]; ok = s > c[i]; }
+      if (ok) hit++;
+    }
+    v = hit / N;
+  }
+  v = Math.max(0, Math.min(Math.min(...ps), v));
+  JPC.set(key, v);
+  return v;
+}
+// Lo ligadas que están dos apuestas: ajustado con lo que pasó en nuestros partidos de las ligas (cuántas veces salieron
+// las dos frente a si fueran independientes). Por ejemplo, si un jugador marca, casi siempre ha tirado a puerta (.95), y
+// si un equipo gana, es mucho más fácil que haya marcado 2 o más (.8).
+// RPP: mismo jugador, dos estadísticas. RPT: jugador con [goles de su equipo, goles del partido, gana su equipo, ambos
+// marcan]. RPS: jugador con una estadística de su equipo. RAB: los dos equipos, misma estadística. RTOT: un equipo con el
+// total del partido. RH1: la 1ª parte con el partido entero.
+const RPP = { 'g|sot': .95, 'g|sh': .51, 'sh|sot': .7, 'f|y': .6, 'g|as': .02 };
+const RPT = { g: [.56, .4, .42, .3], as: [.55, .4, .39, .3], sot: [.22, .14, .16, .1], sh: [.12, .04, .08, .05], f: [0, 0, 0, 0], y: [0, 0, -.05, 0] };
+const RPS = { sot: ['sot', .41], sh: ['sot', .3], f: ['f', .31], y: ['y', .35] };
+const RAB = { g: 0, c: -.28, y: .17, sot: -.03, f: .06 }, RTOT = { g: .62, c: .61, y: .79, sot: .7, f: .7 }, RH1 = { g: .85, c: .7, y: .7 };
+// cada apuesta como una variable (P: jugador; T: estadística de un equipo o del partido; W: diferencia de goles;
+// D: empate; B: ambos marcan; C: quién saca más córners) y su sentido (s: 1 si es «más», «sí» o a favor del local)
+function cvar(m, o) {
+  if (m.isP) return { v: { t: 'P', pid: m.pid, st: m.st, side: m.side }, s: o[0] === 'u' ? -1 : 1 };
+  if (m.kind === 'res') return o === '1' || o === '1X' ? { v: { t: 'W' }, s: 1 } : o === '2' || o === 'X2' ? { v: { t: 'W' }, s: -1 } : o === 'X' ? { v: { t: 'D' }, s: 1 } : null;
+  if (m.k === 'btts') return { v: { t: 'B' }, s: o === 'si' ? 1 : -1 };
+  if (m.kind === 'cw') return o === 'eq' ? null : { v: { t: 'C' }, s: o === 'A' ? 1 : -1 };
+  if (m.th && m.st) return { v: { t: 'T', st: m.st, who: m.who, per: m.p === '1' ? '1' : 'ft' }, s: o[0] === 'u' ? -1 : 1 };
+  return null;
+}
+function crho(a, b) {
+  if (a.t > b.t) [a, b] = [b, a];
+  const sd = x => x === 'A' ? 1 : x === 'B' ? -1 : 0, k = a.t + b.t, h1 = x => x.per === '1' ? .7 : 1;
+  if (k === 'PP') return a.pid !== b.pid ? 0 : a.st === b.st ? .99 : RPP[a.st + '|' + b.st] ?? RPP[b.st + '|' + a.st] ?? 0;
+  if (k === 'PT') {
+    if (b.st === 'g') return h1(b) * (b.who === 'tot' ? RPT[a.st]?.[1] ?? 0 : b.who === a.side ? RPT[a.st]?.[0] ?? 0 : 0);
+    const z = RPS[a.st]; if (!z || z[0] !== b.st) return 0;
+    return h1(b) * (b.who === a.side ? z[1] : b.who === 'tot' ? z[1] * .7 : 0);
+  }
+  if (k === 'PW') return sd(a.side) * (RPT[a.st]?.[2] ?? 0);
+  if (k === 'BP') return RPT[b.st]?.[3] ?? 0;
+  if (k === 'DP') return b.st === 'g' || b.st === 'as' ? -.2 : 0;
+  if (k === 'TT') {
+    if (a.st !== b.st) {
+      const pr = [a.st, b.st].sort().join('|'), base = pr === 'g|sot' ? .57 : pr === 'f|y' ? .36 : 0;
+      if (!base) return 0;
+      return base * (a.who === b.who ? 1 : a.who === 'tot' || b.who === 'tot' ? .7 : 0) * (a.per === b.per ? 1 : .7);
+    }
+    const w = a.who === b.who ? (a.per === b.per ? .99 : 1) : a.who === 'tot' || b.who === 'tot' ? RTOT[a.st] ?? .7 : RAB[a.st] ?? 0;
+    return w * (a.per === b.per ? 1 : RH1[a.st] ?? .7);
+  }
+  if (k === 'TW') return h1(a) * (a.st === 'g' ? (a.who === 'tot' ? .2 : sd(a.who) * .75) : a.st === 'sot' ? sd(a.who) * .45 : a.st === 'y' ? sd(a.who) * -.09 : 0);
+  if (k === 'DT') return b.st === 'g' ? h1(b) * (b.who === 'tot' ? -.5 : -.15) : 0;
+  if (k === 'BT') return b.st === 'g' ? h1(b) * (b.who === 'tot' ? .76 : .46) : 0;
+  if (k === 'BW') return -.2;
+  if (k === 'BD') return .1;
+  if (k === 'CT') return b.st === 'c' && b.who !== 'tot' ? sd(b.who) * .6 * h1(b) : 0;
+  return 0;
+}
+const gKey = b => b.lg + '|' + b.h + '|' + b.a;
+// apuestas que no pueden salir a la vez por pura cuenta (no por probabilidad): cada una pone un mínimo o un máximo a un
+// número (los puntos de un jugador, los goles de un equipo…) y esos números están atados (el total es la suma de los dos
+// equipos; un equipo mete al menos lo de sus jugadores; para ganar hay que meter más…). Si un mínimo pasa de su máximo, no.
+// cs: { b: [número, mínimo, máximo], eq: [número, [[veces, parte]…]] (igual a la suma), ge: (al menos la suma),
+// df: [a, b, d] (a - b ≥ d), z1: [a, b] (uno de los dos es 0) }
+function impOf(cs) {
+  const lb = {}, ub = {}, L = k => lb[k] ?? 0, U = k => ub[k] ?? Infinity;
+  let ch = true;
+  const lo = (k, v) => { v = Math.ceil(v - 1e-9); if (v > L(k)) { lb[k] = v; ch = true; } }, hi = (k, v) => { v = Math.floor(v + 1e-9); if (v < U(k)) { ub[k] = v; ch = true; } };
+  const bad = () => [...Object.keys(lb), ...Object.keys(ub)].some(k => L(k) > U(k));
+  // dos diferencias que se contradicen (gana por más de 10 y pierde por menos de 6…)
+  const dl = {};
+  for (const [a, b, d] of cs.df) dl[a + '>' + b] = Math.max(dl[a + '>' + b] ?? -Infinity, d);
+  for (const k in dl) { const [a, b] = k.split('>'); if (dl[b + '>' + a] != null && dl[k] + dl[b + '>' + a] > 0) return true; }
+  for (const [k, l, h] of cs.b) { if (l != null) lo(k, l); if (h != null) hi(k, h); }
+  for (let it = 0; ch && it < 12; it++) {
+    ch = false;
+    for (const [k, ps] of cs.eq) {
+      lo(k, ps.reduce((s, [f, p]) => s + f * L(p), 0)); hi(k, ps.reduce((s, [f, p]) => s + f * U(p), 0));
+      ps.forEach(([f, p], j) => {
+        const oL = ps.reduce((s, [g, q], i) => i === j ? s : s + g * L(q), 0), oU = ps.reduce((s, [g, q], i) => i === j ? s : s + g * U(q), 0);
+        lo(p, (L(k) - oU) / f); hi(p, (U(k) - oL) / f);
+      });
+    }
+    for (const [k, ps] of cs.ge) {
+      lo(k, ps.reduce((s, [f, p]) => s + f * L(p), 0));
+      ps.forEach(([f, p], j) => hi(p, (U(k) - ps.reduce((s, [g, q], i) => i === j ? s : s + g * L(q), 0)) / f));
+    }
+    for (const [a, b, d] of cs.df) { lo(a, L(b) + d); hi(b, U(a) - d); }
+    for (const [a, b] of cs.z1) { if (L(a) >= 1) hi(b, 0); if (L(b) >= 1) hi(a, 0); }
+    if (bad()) return true;
+  }
+  return bad();
+}
+const csNew = () => ({ b: [], eq: [], ge: [], df: [], z1: [] });
+const csLim = (cs, k, o) => cs.b.push(o[0] === 'o' ? [k, Math.floor(+o.slice(1)) + 1, null] : [k, null, Math.floor(+o.slice(1))]);
+// los números de unas apuestas de fútbol y cómo están atados (para impOf)
+function consOf(g) {
+  const cs = csNew(), T = (w, st, per = 'ft') => `T|${w}|${st}|${per}`, pl = {}, gA = T('A', 'g'), gB = T('B', 'g');
+  for (const x of g) {
+    const m = x.m, o = x.b.o;
+    if (m.isP) { csLim(cs, `P|${m.pid}|${m.st}`, o); pl[m.pid] = m.side; }
+    else if (m.kind === 'res') { if (o === '1') cs.df.push([gA, gB, 1]); else if (o === '2') cs.df.push([gB, gA, 1]); else if (o === 'X') cs.df.push([gA, gB, 0], [gB, gA, 0]); else if (o === '1X') cs.df.push([gA, gB, 0]); else if (o === 'X2') cs.df.push([gB, gA, 0]); }
+    else if (m.k === 'btts') { if (o === 'si') cs.b.push([gA, 1, null], [gB, 1, null]); else cs.z1.push([gA, gB]); }
+    else if (m.kind === 'cw') { const a = T('A', 'c'), b = T('B', 'c'); if (o === 'A') cs.df.push([a, b, 1]); else if (o === 'B') cs.df.push([b, a, 1]); else cs.df.push([a, b, 0], [b, a, 0]); }
+    else if (m.th && m.st) csLim(cs, T(m.who, m.st, m.p === '1' ? '1' : 'ft'), o);
+  }
+  for (const st of ['g', 'c', 'y', 'sot', 'f']) {
+    for (const p of ['ft', '1', '2']) cs.eq.push([T('tot', st, p), [[1, T('A', st, p)], [1, T('B', st, p)]]]);
+    for (const w of ['A', 'B', 'tot']) cs.eq.push([T(w, st), [[1, T(w, st, '1')], [1, T(w, st, '2')]]]);
+  }
+  for (const pid of Object.keys(pl)) { const P = st => `P|${pid}|${st}`; cs.ge.push([P('sh'), [[1, P('sot')]]], [P('sot'), [[1, P('g')]]]); }
+  for (const side of ['A', 'B']) for (const st of ['g', 'sot', 'y', 'f']) {
+    const ps = Object.keys(pl).filter(pid => pl[pid] === side).map(pid => [1, `P|${pid}|${st}`]); if (ps.length) cs.ge.push([T(side, st), ps]);
+  }
+  return cs;
+}
+// apuestas que no pueden ir en la misma combinada: las de un mismo jugador en un partido y dos líneas de la misma apuesta
+// (en fútbol, «doble oportunidad» es la misma que el resultado)
+const cKey = x => gKey(x.b) + '|' + (x.m.isP ? 'P|' + x.m.pid : 'M|' + (x.b.m === 'dc' ? 'res' : x.b.m));
+const relW = gs => gs.every(g => g[0].m.isP) ? 'del mismo jugador' : gs.every(g => !g[0].m.isP) ? 'de la misma apuesta' : 'del mismo jugador o de la misma apuesta';
+function slipGroups(it, key) {
+  const by = new Map();
+  for (const x of it) { if (x.miss) continue; const k = key(x); if (!by.has(k)) by.set(k, []); by.get(k).push(x); }
+  return [...by.values()];
+}
+// «Crear apuesta» con las de un mismo jugador (si la casa lo tiene): cuota aproximada
+function bbOf(g) {
+  // con la probabilidad que da la cuota de cada una (1 / cuota): así, sin ligar, sale lo mismo que multiplicarlas, y una
+  // apuesta casi segura si salen las demás apenas cambia la cuota
+  const L = g.map(x => ({ c: cvar(x.m, x.b.o), p: x.odd ? Math.min(.995, 1 / x.odd) : null })), all = L.every(l => l.p != null);
+  const R = L.map(a => L.map(b => a === b ? 1 : a.c && b.c ? a.c.s * b.c.s * crho(a.c.v, b.c.v) : 0));
+  const pi = all ? L.reduce((s, l) => s * l.p, 1) : null, pj = all ? jointP(L.map(l => l.p), R) : null;
+  const imp = impOf(consOf(g)) || (all && (pj < .001 || pj / pi < .05));
+  return { g, prod: all ? g.reduce((s, x) => s * x.odd, 1) : null, est: !all || imp ? null : Math.max(1.01, 1 / pj), imp };
+}
+// el boleto: la combinada (si se puede), el sistema y lo que no puede salir a la vez
+function slipCalc(it) {
+  const ok = it.filter(x => !x.miss), gs = slipGroups(ok, cKey), same = gs.filter(g => g.length > 1), rel = same.length > 0;
+  // apuestas de un mismo partido que no pueden salir a la vez (gana y no marca…)
+  const imp = slipGroups(ok, x => gKey(x.b)).filter(g => g.length > 1 && impOf(consOf(g)));
+  const all = ok.length > 0 && ok.every(x => x.odd != null), tot = all && !rel && !imp.length ? ok.reduce((a, x) => a * x.odd, 1) : null;
+  // sistema: combinadas de k apuestas, con como mucho una de cada jugador
+  const G = gs.length, k = G < 2 ? 0 : S.bk >= 2 && S.bk <= G ? S.bk : rel ? G : Math.max(2, G - 1);
+  const esym = (v, k) => { const e = [1, ...new Array(k).fill(0)]; for (const x of v) for (let j = k; j >= 1; j--) e[j] += e[j - 1] * x; return e[k]; };
+  const nSys = k ? esym(gs.map(g => g.length), k) : 0, rSys = k && all ? esym(gs.map(g => g.reduce((a, x) => a + x.odd, 0)), k) : null;
+  // con dos del mismo jugador no hay combinada: va como sistema, como en las casas (y si no hay con qué, como sencillas)
+  const mode = (S.bm === 'c' && rel) || S.bm === 's' ? (G >= 2 ? 's' : 'm') : S.bm;
+  // «Crear apuesta» con las de un mismo jugador (no con dos líneas de la misma estadística)
+  return { ok, gs, same, rel, imp, G, tot, k, nSys, rSys, mode, bb: same.filter(g => g[0].m.isP && new Set(g.map(x => x.b.m)).size === g.length).map(bbOf) };
+}
+// lo que se ve en la barra de abajo (móvil)
+function slipBar(it) {
+  const c = slipCalc(it); if (!c.ok.length) return '';
+  if (c.mode === 'c') return c.tot == null ? '' : 'Cuota ' + f2(c.tot);
+  if (c.mode === 's') return c.nSys ? 'Sistema · ' + plural(c.nSys, 'combinación', 'combinaciones') : '';
+  const v = c.ok.filter(x => x.odd != null); return v.length ? eur(v.reduce((a, x) => a + stake() * x.odd, 0)) : '';
+}
+// dos del mismo jugador y apuestas que no pueden salir a la vez
+function relBox(C0) {
+  const out = [], pn = x => mName(x.m, x.A, x.B);
+  if (C0.rel) {
+    const who = esc(yJoin(C0.same.map(g => g[0].m.isP ? pn(g[0]) : `«${pn(g[0])}»`))), w = relW(C0.same), forced = S.bm === 'c';
+    out.push(`<p class="swarn"><b>Dos apuestas ${w} (${who}).</b> En las casas no se pueden meter en la misma combinada${forced ? `: el cupón la pasa a ${C0.mode === 's' ? `<b>sistema</b>, y aquí también. Cada combinación lleva como mucho una apuesta ${w === 'del mismo jugador' ? 'de cada jugador' : 'de cada jugador o apuesta'}` : '<b>sencillas</b>, y aquí también'}. Si quitas las que sobran, vuelve a ser combinada.` : '.'}</p>`);
+    const bb = C0.bb.filter(b => b.est != null);
+    if (bb.length) out.push(`<p class="mut snote">${bb.map(b => `Con «Crear apuesta», si tu casa lo tiene para ese partido, sí se pueden juntar las de ${esc(pn(b.g[0]))}: cuota aprox. <b class="num">${f2(b.est)}</b> (multiplicándolas, ${f2(b.prod)}), ${b.est < b.prod ? 'más baja porque unas ayudan a otras' : 'algo más alta porque unas estorban a otras'}.`).join(' ')}</p>`);
+  }
+  for (const g of C0.imp) out.push(`<p class="swarn">En ${esc(g[0].A.n)} - ${esc(g[0].B.n)}, ${esc(yJoin(g.map(x => `«${pn(x)}: ${x.lab}»`)))} no pueden salir todas a la vez${C0.mode === 'c' ? ': con ellas no hay combinada. Quita la que sobra.' : '.'}</p>`);
+  return out.length ? `<div class="relb">${out.join('')}</div>` : '';
+}
+// sistema: de cuántas apuestas es cada combinación
+function sysBox(C0) {
+  if (S.bm === 's' && C0.G < 2) return `<p class="swarn">Con una sola apuesta, o todas ${C0.rel ? relW(C0.same) : 'iguales'}, no se puede hacer un sistema: van como sencillas.</p>`;
+  if (C0.mode !== 's') return '';
+  const ks = Array.from({ length: C0.G - 1 }, (_, i) => i + 2);
+  return `<div class="sysb"><span class="mut">Cada combinación, de</span>${seg('bk', ks.map(v => [v, `${v} apuestas`]), C0.k, 'Apuestas de cada combinación')}</div>
+    <p class="mut snote">${C0.rel ? `Las ${relW(C0.same)} no van juntas en ninguna combinación. ` : ''}${C0.k === C0.G && !C0.rel ? 'Con todas a la vez es lo mismo que la combinada. ' : ''}Cobras por cada combinación que aciertes, aunque falles alguna apuesta.</p>`;
+}
 function slipTotals(it) {
-  const ok = it.filter(x => x.odd != null), st = stake();
+  const C0 = slipCalc(it), ok = C0.ok.filter(x => x.odd != null), st = stake();
   if (!ok.length) return '';
   const row = (k, v, cls = '') => `<div class="str${cls}"><span>${k}</span><b class="num">${v}</b></div>`;
-  if (S.bm === 'c') {
-    const tot = ok.reduce((a, x) => a * x.odd, 1), win = st * tot;
-    const dup = Object.values(ok.reduce((a, x) => { const k = x.b.lg + x.b.h + x.b.a; a[k] = (a[k] ?? 0) + 1; return a; }, {})).some(n => n > 1);
-    return `${row('Cuota total', f2(tot), ' big')}${row('Si aciertas todas', eur(win))}${row('Beneficio', eur(win - st))}
-      ${dup ? '<p class="swarn">Hay varias apuestas del mismo partido: dependen unas de otras (por ejemplo, más goles suele ir con más tiros), así que la cuota de la combinada es menos fiable, y algunas casas no dejan juntarlas.</p>' : ''}`;
+  if (C0.mode === 'c') {
+    if (C0.tot == null) return '';
+    const win = st * C0.tot;
+    return `${row('Cuota total', f2(C0.tot), ' big')}${row('Si aciertas todas', eur(win))}${row('Beneficio', eur(win - st))}`;
+  }
+  if (C0.mode === 's') {
+    if (!C0.k) return '';
+    const bet = st * C0.nSys;
+    return `${row('Combinaciones', `${C0.nSys} de ${C0.k} apuestas`)}${row('Total apostado', `${eur(bet)} <small>(${eur(st)} × ${C0.nSys})</small>`)}${C0.rSys == null ? '' : row('Si aciertas todas', eur(st * C0.rSys), ' big') + row('Beneficio si aciertas todas', eur(st * C0.rSys - bet))}
+      ${row('Para cobrar algo', `acertar las ${C0.k} de una combinación`)}`;
   }
   const tot = st * ok.length, all = ok.reduce((a, x) => a + st * x.odd, 0), rets = ok.map(x => st * x.odd).sort((a, b) => a - b);
   let k = 0, sum = 0; while (k < rets.length && sum < tot - 1e-9) sum += rets[k++];
@@ -1830,22 +2064,26 @@ function slipTotals(it) {
 }
 function slipCard() {
   const it = slipItems(), n = S.slip.length;
+  const C0 = slipCalc(it), M0 = C0.mode;
+  // otra apuesta del mismo jugador en el boleto
+  const tag = x => C0.same.some(g => g.includes(x)) ? `<small class="rtag">${x.m.isP ? 'Mismo jugador' : 'Misma apuesta'} que otra: no van juntas</small>` : '';
   const head = `<div class="hd"><h2>${ICON.ticket} Boleto${n ? ` <span class="sn">${n}</span>` : ''}</h2>${n ? '<button type="button" class="more sm" data-sclear>Vaciar</button>' : ''}</div>`;
   if (!n) return `<aside class="card slip" id="boleto">${head}<p class="empty">Pulsa una cuota para añadir la apuesta. Puedes juntar apuestas de partidos y competiciones distintos.</p></aside>`;
   const li = x => {
     if (x.miss) return `<li class="sli"><div class="slt"><b>${esc(x.A.n)} - ${esc(x.B.n)}</b><span class="mut">Cargando…</span></div><button type="button" class="x" data-srm="${esc(x.key)}" aria-label="Quitar">${ICON.x}</button></li>`;
     const val = x.q != null && x.fair != null && x.q > x.fair;
-    return `<li class="sli"><div class="slt"><small class="mut">${esc(x.when)}</small><b>${esc(x.A.n)} - ${esc(x.B.n)}</b><span>${esc(mName(x.m, x.A, x.B))}: <b>${esc(x.lab)}</b></span>${x.av ? `<small class="avt l${x.av.lv}">${esc(x.av.txt)}</small>` : ''}
+    return `<li class="sli"><div class="slt"><small class="mut">${esc(x.when)}</small><b>${esc(x.A.n)} - ${esc(x.B.n)}</b><span>${esc(mName(x.m, x.A, x.B))}: <b>${esc(x.lab)}</b></span>${tag(x)}${x.av ? `<small class="avt l${x.av.lv}">${esc(x.av.txt)}</small>` : ''}
       <small class="mut">${x.p == null ? 'Sin datos para calcularla' : `Probabilidad ${pTxt(x.p)} · cuota justa ${f2(x.fair)}`}</small>
       <span class="sv" data-sv="${esc(x.key)}">${val ? '<em class="val">Tu cuota paga más que la justa: tiene valor</em>' : ''}</span></div>
       <div class="slq"><label><span>Cuota${x.real != null && x.b.q == null ? ' (casa)' : ''}</span><input type="text" inputmode="decimal" data-sq="${esc(x.key)}" value="${esc(x.b.q ?? '')}" placeholder="${(x.real ?? x.est) == null ? '' : f2(x.real ?? x.est)}" aria-label="${esc(`Cuota de ${x.lab}; si la dejas vacía se usa la ${x.real != null ? `de ${x.by}` : 'aproximada'}, ${(x.real ?? x.est) == null ? 'sin datos' : f2(x.real ?? x.est)}`)}"></label>
       <button type="button" class="x" data-srm="${esc(x.key)}" aria-label="${esc(`Quitar ${x.lab} de ${x.A.n} - ${x.B.n}`)}">${ICON.x}</button></div></li>`;
   };
   return `<aside class="card slip" id="boleto">${head}
-    ${seg('bm', [['c', 'Combinada'], ['m', 'Múltiple']], S.bm, 'Tipo de apuesta')}
-    <p class="mut snote">${S.bm === 'c' ? 'Combinada: hay que acertarlas todas y las cuotas se multiplican.' : 'Múltiple: cada apuesta va por separado, con el mismo importe cada una.'}</p>
+    ${seg('bm', [['c', 'Combinada'], ['s', 'Sistema'], ['m', 'Sencillas']], M0, 'Tipo de apuesta')}
+    <p class="mut snote">${M0 === 'c' ? 'Combinada: hay que acertarlas todas y las cuotas se multiplican.' : M0 === 's' ? 'Sistema: varias combinadas más pequeñas a la vez.' : 'Sencillas: cada apuesta va por separado, con el mismo importe cada una.'}</p>
+    ${relBox(C0)}${sysBox(C0)}
     <ol class="sl">${it.map(li).join('')}</ol>
-    <label class="stk2"><span>${S.bm === 'c' ? 'Importe' : 'Importe por apuesta'}</span><input type="text" inputmode="decimal" id="bstake" value="${esc(String(S.bs ?? ''))}"><b>€</b></label>
+    <label class="stk2"><span>${M0 === 'c' ? 'Importe' : M0 === 's' ? 'Importe por combinación' : 'Importe por apuesta'}</span><input type="text" inputmode="decimal" id="bstake" value="${esc(String(S.bs ?? ''))}"><b>€</b></label>
     <div id="stot" class="stot" aria-live="polite">${slipTotals(it)}</div>
     <p class="mut snote">Si escribes la cuota de tu casa, se usa esa; si no, la de ${it.some(x => x.real != null) ? 'la casa (o, si no la da, la aproximada)' : 'nuestro cálculo (la gris)'}.</p>
     ${cbSaveBox(it)}</aside>`;
@@ -1891,7 +2129,7 @@ function vBets(L) {
     <p>La <b>cuota justa</b> es 100 entre la probabilidad (un 50% es una cuota de 2,00). Las casas se quedan un margen, así que la <b>cuota aproximada</b> que ves es la justa con el margen que suelen poner (lo que se quedan DraftKings y Bet365 en cada mercado): a la probabilidad se le suman de 3,5 a 5 puntos en las apuestas de dos opciones (más o menos, sí o no; un 50% sale a entre 1,82 y 1,87) y unos 2,5 en las de tres (resultado, quién saca más córners). En las de jugadores las casas se quedan mucho más, y aquí también: 5 o 6 puntos en gol, asistencia y tarjeta, y en tiros, tiros a puerta y faltas hasta 14, 17 y 22 puntos en las más dudosas (1 o más tiros al 53% paga 1,48). Como en las casas, el margen pesa más en las cuotas altas. En lo muy improbable se suma menos (en las de equipos, como mucho otro tanto: un 1% paga 50; en las de jugadores, entre 33 y 40). Si en tu casa pagan más que la justa, la apuesta tiene valor.</p></details>
     <button type="button" class="more ato" data-nxc="${esc(ca)}|${esc(cb)}">${ICON.bars}Ver las estadísticas de este partido en Analizar</button>
   </div>${slipCard()}</div></section>
-  ${n ? `<div class="sbar"><button type="button" data-sgo>${ICON.ticket}<span>Boleto · ${plural(n, 'apuesta')}</span><b>${tot.length ? (S.bm === 'c' ? 'Cuota ' + f2(tot.reduce((a, x) => a * x.odd, 1)) : eur(tot.reduce((a, x) => a + stake() * x.odd, 0))) : ''}</b></button></div>` : ''}`;
+  ${n ? `<div class="sbar"><button type="button" data-sgo>${ICON.ticket}<span>Boleto · ${plural(n, 'apuesta')}</span><b>${slipBar(it)}</b></button></div>` : ''}`;
   $('#selA').value = ca; $('#selB').value = cb;
 }
 
@@ -2036,12 +2274,13 @@ function genPick(cands, n, type) {
   const qz = z => z.sc ?? z.odd ?? oddOf(z.m, z.p);
   const byQ = (a, b) => qz(b) - qz(a) || b.h - a.h, l = cands.filter(z => type === 'all' || (type === 'p') === !!z.m.isP).sort(byQ);
   const games = new Set(l.map(z => gkey(z.f))).size, capG = Math.max(2, Math.ceil(n / Math.max(1, games)));
+  // como mucho una de cada jugador: en las casas, dos del mismo jugador no van en la misma combinada
   const out = [], used = new Set(), perG = {};
   for (const lim of [capG, 99]) for (const z of l) {
     if (out.length >= n) break;
-    const g = gkey(z.f);
-    if (used.has(z.who) || (perG[g] ?? 0) >= lim) continue;
-    out.push(z); used.add(z.who); perG[g] = (perG[g] ?? 0) + 1;
+    const g = gkey(z.f), pk = z.m.isP ? g + '|P|' + z.m.pid : null;
+    if (used.has(z.who) || used.has(pk) || (perG[g] ?? 0) >= lim) continue;
+    out.push(z); used.add(z.who); if (pk) used.add(pk); perG[g] = (perG[g] ?? 0) + 1;
   }
   return out.sort(byQ);
 }
@@ -2142,7 +2381,7 @@ function vGen(L) {
     const dTxt = G.some ? plural(gm.length, 'partido elegido', 'partidos elegidos') : yJoin(G.days.map(x => x.lab === 'Hoy' || x.lab === 'Mañana' ? x.lab.toLowerCase() : x.wd));
     const head = `<div class="hd"><div><h2>${GEN.length ? plural(GEN.length, 'apuesta') : 'Sin apuestas'} · ${esc(dTxt)}</h2>
       <p class="mut">${plural(gm.length, 'partido')}${mL ? ` de ${yJoin(G.lgs.map(id => esc(C[id].short)))}` : ` de ${esc(C[G.lgs[0]].short)}`}, ${+t0 === +t1 ? `a las ${hhmm(t0)}` : same ? `de las ${hhmm(t0)} a las ${hhmm(t1)}` : `del ${dsh(t0)}, ${hhmm(t0)}, al ${dsh(t1)}, ${hhmm(t1)}`} (hora de aquí). Todas se dieron en al menos un ${S.gp}% de ${wTxt}, el mismo porcentaje que en «Por partido».</p>
-      <p class="gnote">Primero salen las de <b>cuota aproximada más alta</b>, pero también cuenta la <b>racha</b> de cada equipo y jugador y lo fuerte que es el <b>rival</b> (por ejemplo, si juega contra uno de los primeros de la liga): las que van a favor suben en la lista y las que van en contra bajan.</p></div>
+      <p class="gnote">Primero salen las de <b>cuota aproximada más alta</b>, pero también cuenta la <b>racha</b> de cada equipo y jugador y lo fuerte que es el <b>rival</b> (por ejemplo, si juega contra uno de los primeros de la liga): las que van a favor suben en la lista y las que van en contra bajan. Sale <b>como mucho una apuesta de cada jugador</b>, porque las casas no dejan meter dos del mismo jugador en una combinada.</p></div>
       ${GEN.length ? `<div class="gact"><button type="button" class="more sm" data-gcopy>Copiar la lista</button><button type="button" class="more sm" data-gall>Añadir todas al boleto</button>${S.gx.length ? '<button type="button" class="more sm" data-greset>Volver a la lista de antes de cambiar</button>' : ''}</div>` : ''}</div>
       ${GEN.length ? `<p class="gapx">${GEN.some(z => z.real) ? 'Las marcadas «casa» son las cuotas reales de la casa; las demás, una aproximación de lo que suelen pagar.' : 'Las cuotas son una aproximación de lo que suelen pagar las casas de apuestas.'} En la tuya pueden ser algo distintas.</p>` : ''}`;
     const tips = [S.gp > 60 ? 'un porcentaje más bajo' : '', G.some || G.days.length < G.sl.length ? 'más partidos o días' : '', G.lgs.length < G.av.length ? 'más competiciones' : '', S.gt !== 'all' ? '«Todo»' : '', S.gou !== 'all' ? '«Todas» en «Más o menos»' : '', gSel().length ? '«Todas» en «Estadísticas»' : '', S.gpe !== 'all' && S.gt !== 'p' ? '«Todo» en «Parte»' : '', S.gav !== 'all' ? '«Mostrar todas» en «Avisos»' : '', S.bv === 'split' ? '«Casa y fuera»' : ''].filter(Boolean);
@@ -2176,7 +2415,7 @@ function vGen(L) {
     <p>Con «Temporada» se acierta más que con los 5 o 10 últimos partidos, porque son más partidos.</p>` : `<p><b>Ojo: lo que pasó no es lo que va a pasar.</b> Con un porcentaje alto, las que más pagan suelen ser rachas.</p>`}
     <p><b>Antes de apostar:</b> la cuota es la de nuestro cálculo; en tu casa de apuestas puede ser distinta. No sabemos si un jugador está lesionado, sancionado o descansa ese día: mira las alineaciones (en las casas, si no juega, normalmente se anula).</p></details>
   </div>${slipCard()}</div></section>
-  ${n ? `<div class="sbar"><button type="button" data-sgo>${ICON.ticket}<span>Boleto · ${plural(n, 'apuesta')}</span><b>${tot.length ? (S.bm === 'c' ? 'Cuota ' + f2(tot.reduce((a, x) => a * x.odd, 1)) : eur(tot.reduce((a, x) => a + stake() * x.odd, 0))) : ''}</b></button></div>` : ''}`;
+  ${n ? `<div class="sbar"><button type="button" data-sgo>${ICON.ticket}<span>Boleto · ${plural(n, 'apuesta')}</span><b>${slipBar(it)}</b></button></div>` : ''}`;
 }
 
 // --- fútbol: de qué partido es cada apuesta y cómo va en directo (los mercados son de los 90 minutos) ---
@@ -2289,9 +2528,27 @@ const tSnap = t => ({ id: t.id, n: t.n, s: t.s, ab: t.ab, c1: t.c1, c2: t.c2, tx
 const CB = { sum: {}, busy: {}, err: {}, msg: null, saving: false, log: new Set(), at: 0 };
 const DONE = new Set(['w', 'l', 'v']), FIN = new Set(['w', 'l', 'v', 'unk']); // unk: el partido acabó, pero no se pudo comprobar
 // estado de una combinada o múltiple a partir del de sus apuestas (s: w acertada, l fallada, v anulada; el resto, sin decidir)
+// sistema guardado: cada combinación (c.sk apuestas, como mucho una de cada jugador; c.k es otra cosa: cómo acabó) cobra
+// si acierta todas las suyas
+function cbSys(c, legs) {
+  const ck = x => { const m = String(x.l.m); return x.l.ev + '|' + (m.startsWith('p.') ? 'P|' + m.split('.')[3] : 'M|' + (m === 'dc' ? 'res' : m)); };
+  const by = [...legs.reduce((mp, x) => mp.set(ck(x), [...(mp.get(ck(x)) ?? []), x]), new Map()).values()], fin = x => FIN.has(x.s), combos = [];
+  const rec = (i, left, cur) => { if (!left) { combos.push(cur); return; } if (by.length - i < left) return; for (const x of by[i]) rec(i + 1, left - 1, [...cur, x]); rec(i + 1, left, cur); };
+  rec(0, c.sk, []);
+  let won = 0, open = 0, now = 0;
+  for (const cb of combos) {
+    if (cb.some(x => x.s === 'l' || x.s === 'unk')) continue;
+    const r = c.st * cb.reduce((a, x) => a * (x.s === 'v' ? 1 : x.l.q), 1);
+    if (cb.every(fin)) won += r; else { open += r; if (cb.every(x => fin(x) || x.now)) now += r; }
+  }
+  const s = legs.some(x => !fin(x)) ? (legs.some(x => x.s !== 'pre') ? 'live' : 'pre') : legs.some(x => x.s === 'unk') ? 'unk' : won > 0 ? 'w' : 'l';
+  return { s, bet: c.st * combos.length, won, max: won + open, nowW: won + now, nw: legs.filter(x => x.s === 'w').length, n: legs.length, nc: combos.length,
+    npre: legs.filter(x => x.s === 'pre' || x.s === 'wait').length };
+}
 function cbTot(c, st) {
   const legs = c.legs.map((l, i) => ({ l, s: st[i].s, now: st[i].now })), q = x => x.s === 'v' ? 1 : x.l.q, fin = x => FIN.has(x.s);
   const go = () => legs.some(x => x.s !== 'pre') ? 'live' : 'pre';
+  if (c.bm === 's') return cbSys(c, legs);
   if (c.bm === 'm') {
     const won = legs.reduce((a, x) => a + (x.s === 'w' ? c.st * x.l.q : x.s === 'v' ? c.st : 0), 0);
     const open = legs.filter(x => !fin(x)), max = won + open.reduce((a, x) => a + c.st * x.l.q, 0);
@@ -2305,7 +2562,7 @@ function cbTot(c, st) {
   return { s, bet: c.st, max, odd, nowOk, npre: legs.filter(x => x.s === 'pre' || x.s === 'wait').length, nw: legs.filter(x => x.s === 'w').length, n: legs.length };
 }
 // combinada terminada según lo guardado (para el número del botón del usuario)
-const cbDone = c => c.bm === 'm' ? c.legs.every(l => FIN.has(l.r)) : c.legs.some(l => l.r === 'l') || c.legs.every(l => FIN.has(l.r));
+const cbDone = c => c.bm !== 'c' ? c.legs.every(l => FIN.has(l.r)) : c.legs.some(l => l.r === 'l') || c.legs.every(l => FIN.has(l.r));
 function uPaint() {
   const el = $('#ubn'), b = $('#ubtn'); if (!el || !b) return;
   const n = cbMine().filter(c => !cbDone(c)).length;
@@ -2343,8 +2600,8 @@ D.addEventListener('keydown', e => { if (e.key === 'Escape' && $('#umenu') && !$
 // si otra pestaña cambia las combinadas
 addEventListener('storage', e => { if (e.key !== CKEY) return; uPaint(); if (view() === 'combinadas') render(); });
 // el boleto, como se va a guardar: firma para no guardar dos veces lo mismo
-const cbSig = c => [c.bm, c.st, ...c.legs.map(l => [l.ev, l.m, l.o, l.q].join('|'))].join(';');
-const slipSig = () => S.bm + '|' + S.slip.map(slipKey).join(';');
+const cbSig = c => [c.bm, c.st, c.sk ?? '', ...c.legs.map(l => [l.ev, l.m, l.o, l.q].join('|'))].join(';');
+const slipSig = () => S.bm + '|' + S.bk + '|' + S.slip.map(slipKey).join(';');
 // partido de ESPN de cada apuesta del boleto y hora del primero
 function cbInfo(it) {
   const nx = it.map(x => x.miss ? null : cbNext(x.b) ?? null), miss = nx.some(n => !n);
@@ -2367,6 +2624,8 @@ async function cbSave() {
   if (it.some(x => x.miss)) return cbMsg(false, 'Espera a que se carguen todas las apuestas del boleto.');
   if (it.some(x => x.odd == null)) return cbMsg(false, 'Hay apuestas sin cuota: escribe la cuota de tu casa de apuestas.');
   if (!(st > 0)) return cbMsg(false, 'Escribe el importe que quieres apostar.');
+  const C0 = slipCalc(it);
+  if (C0.mode === 'c' && C0.tot == null) return cbMsg(false, 'Hay apuestas que no pueden salir a la vez: quita la que sobra.');
   const { nx, miss } = cbInfo(it);
   if (miss) return cbMsg(false, 'Hay apuestas de partidos que no están en la lista de próximos partidos.');
   const legs = it.map((x, i) => cbLeg(x, nx[i]));
@@ -2383,10 +2642,11 @@ async function cbSave() {
   if (!gone) gone = legs.find(l => l.dt <= Date.now());
   else gone = legs.filter(l => l.ev === gone.ev || l.dt <= Date.now()).sort((a, b) => a.dt - b.dt)[0];
   if (gone) return cbMsg(false, `${gone.A.n} - ${gone.B.n} ya ha empezado: las combinadas solo se pueden guardar antes de que empiece el primer partido.`);
-  const c = { id: 'c' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6), sp: CSP, at: Date.now(), bm: S.bm === 'm' ? 'm' : 'c', st, legs, log: [] };
+  const c = { id: 'c' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6), sp: CSP, at: Date.now(), bm: C0.mode, st, legs, log: [] };
+  if (c.bm === 's') c.sk = C0.k;
   const all = cbAll();
   if (all.some(x => cbSig(x) === cbSig(c))) return cbMsg(true, 'Esta combinada ya estaba guardada.');
-  c.log.push({ t: c.at, x: `Guardada: ${plural(legs.length, 'apuesta')}, ${c.bm === 'c' ? `cuota ${f2(legs.reduce((a, l) => a * l.q, 1))}` : 'múltiple'}, ${eur(st)}${c.bm === 'm' ? ' cada una' : ''}.` });
+  c.log.push({ t: c.at, x: `Guardada: ${plural(legs.length, 'apuesta')}, ${c.bm === 'c' ? `cuota ${f2(C0.tot)}` : c.bm === 's' ? `sistema de ${plural(C0.nSys, 'combinación', 'combinaciones')} de ${c.sk}` : 'sencillas'}, ${eur(st)}${c.bm === 'c' ? '' : c.bm === 's' ? ' cada combinación' : ' cada una'}.` });
   if (!cbPut([c, ...all])) return cbMsg(false, 'No se ha podido guardar: el navegador no deja guardar datos en este dispositivo.');
   uPaint();
   cbMsg(true, `Guardada (${plural(legs.length, 'apuesta')}).`);
@@ -2433,7 +2693,7 @@ function cbUpdate(all) {
     });
     const t = cbTot(c, c.legs.map((l, i) => ({ s: l.r ?? st[i].s, now: st[i].now })));
     if (FIN.has(t.s) && cbDone(c) && c.k !== t.s) {
-      c.log.push({ t: Date.now(), x: t.s === 'unk' ? 'Terminada, pero hay apuestas que no se han podido comprobar: míralas en tu casa de apuestas.' : c.bm === 'm' ? `Terminada: ${t.nw} de ${t.n} acertadas, cobras ${eur(t.won)}.` : t.s === 'w' ? `¡Combinada acertada! Cobras ${eur(t.max)}.` : t.s === 'v' ? 'Combinada anulada: te devuelven el importe.' : 'Combinada perdida.' });
+      c.log.push({ t: Date.now(), x: t.s === 'unk' ? 'Terminada, pero hay apuestas que no se han podido comprobar: míralas en tu casa de apuestas.' : c.bm !== 'c' ? `Terminada: ${t.nw} de ${t.n} acertadas, cobras ${eur(t.won)}.` : t.s === 'w' ? `¡Combinada acertada! Cobras ${eur(t.max)}.` : t.s === 'v' ? 'Combinada anulada: te devuelven el importe.' : 'Combinada perdida.' });
       c.k = t.s; ch = true;
     }
     if (c.log.length > CLOG) c.log = c.log.slice(-CLOG);
@@ -2462,19 +2722,19 @@ function cbGroupHtml(g) {
 }
 function cbCard(c) {
   const st = c.legs.map(l => cbEval(l)), ss = c.legs.map((l, i) => ({ s: l.r ?? st[i].s, now: st[i].now })), t = cbTot(c, ss);
-  const n = c.legs.length, kind = c.bm === 'm' ? 'Múltiple' : n === 1 ? 'Apuesta' : 'Combinada';
-  const pill = { pre: 'Sin empezar', live: 'En juego', w: c.bm === 'm' ? 'Terminada' : 'Acertada', l: c.bm === 'm' ? 'Terminada' : 'Perdida', v: 'Anulada', unk: 'Sin comprobar' }[t.s] ?? '';
+  const n = c.legs.length, kind = c.bm === 'm' ? 'Sencillas' : c.bm === 's' ? 'Sistema' : n === 1 ? 'Apuesta' : 'Combinada';
+  const pill = { pre: 'Sin empezar', live: 'En juego', w: c.bm !== 'c' ? 'Terminada' : 'Acertada', l: c.bm !== 'c' ? 'Terminada' : 'Perdida', v: 'Anulada', unk: 'Sin comprobar' }[t.s] ?? '';
   const row = (k, v, cls = '') => `<div class="str${cls}"><span>${k}</span><b class="num">${v}</b></div>`;
-  const sum = c.bm === 'm'
-    ? `${row('Apostado', `${eur(t.bet)} <small>(${eur(c.st)} × ${n})</small>`)}${row(t.s === 'live' || t.s === 'pre' ? 'Ganado hasta ahora' : 'Cobras', eur(t.won))}${t.s === 'live' || t.s === 'pre' ? row('Si aciertas las que quedan', eur(t.max), ' big') : row('Resultado', `${t.won - t.bet >= 0 ? '+' : '−'}${eur(Math.abs(t.won - t.bet))}`, ' big')}`
+  const sum = c.bm !== 'c'
+    ? `${row('Apostado', `${eur(t.bet)} <small>(${eur(c.st)} × ${c.bm === 's' ? t.nc : n})</small>`)}${row(t.s === 'live' || t.s === 'pre' ? 'Ganado hasta ahora' : 'Cobras', eur(t.won))}${t.s === 'live' || t.s === 'pre' ? row('Si aciertas las que quedan', eur(t.max), ' big') : row('Resultado', `${t.won - t.bet >= 0 ? '+' : '−'}${eur(Math.abs(t.won - t.bet))}`, ' big')}`
     : `${row('Importe', eur(c.st))}${row('Cuota total', f2(t.odd))}${row(t.s === 'w' ? 'Cobras' : t.s === 'v' ? 'Te devuelven' : t.s === 'l' ? 'Habrías cobrado' : 'Si aciertas todas', eur(t.s === 'v' ? c.st : t.max), ' big')}`;
   const pend = t.npre ? ` (${plural(t.npre, 'apuesta')} sin empezar)` : '';
-  const nowTxt = t.s !== 'live' ? '' : c.bm === 'm'
+  const nowTxt = t.s !== 'live' ? '' : c.bm !== 'c'
     ? `<p class="cbsim">${ST_I.live}<span>Si ${t.npre ? 'los partidos en juego acabaran' : 'todo acabara'} ahora: <b>cobrarías ${eur(t.nowW)}</b> de ${eur(t.bet)} apostados${pend}.</span></p>`
     : `<p class="cbsim ${t.nowOk ? 'ok' : 'ko'}">${ST_I.live}<span>${t.nowOk ? (t.npre ? `De momento, <b>vas bien</b>${pend}.` : `Si todo acabara ahora: <b>ganarías ${eur(t.max)}</b>.`) : `Si acabara ahora: <b>la perderías</b>${pend}.`}</span></p>`;
   const lo = CB.log.has(c.id), log = c.log ?? [];
   return `<article class="card cbc t-${t.s}" id="cb-${esc(c.id)}">
-    <div class="hd"><div><h2>${kind}${n > 1 ? ` de ${n}` : ''}</h2><small class="mut">Guardada el ${esc(fdt(new Date(c.at)))}</small></div><span class="cbpill p-${t.s}">${t.s === 'live' ? ST_I.live : ''}${pill}</span></div>
+    <div class="hd"><div><h2>${c.bm === 's' ? `Sistema · ${plural(t.nc, 'combinación', 'combinaciones')} de ${c.sk}` : c.bm === 'm' ? `${n} ${n === 1 ? 'sencilla' : 'sencillas'}` : `${kind}${n > 1 ? ` de ${n}` : ''}`}</h2><small class="mut">Guardada el ${esc(fdt(new Date(c.at)))}</small></div><span class="cbpill p-${t.s}">${t.s === 'live' ? ST_I.live : ''}${pill}</span></div>
     ${nowTxt}
     <ol class="cbl">${[...c.legs.reduce((mp, l, i) => mp.set(l.ev, [...(mp.get(l.ev) ?? []), { l, e: st[i] }]), new Map()).values()].map(cbGroupHtml).join('')}</ol>
     <div class="stot">${sum}</div>
@@ -2512,7 +2772,7 @@ function cbClick(b, d) {
   if (d.cblog) { CB.log.has(d.cblog) ? CB.log.delete(d.cblog) : CB.log.add(d.cblog); render(); return true; }
   if (d.cbdel) {
     const c = cbAll().find(x => x.id === d.cbdel); if (!c) return true;
-    if (!confirm(`¿Borrar esta ${c.bm === 'm' ? 'múltiple' : 'combinada'} de ${plural(c.legs.length, 'apuesta')}?`)) return true;
+    if (!confirm(`¿Borrar ${c.bm === 'm' ? 'estas sencillas' : c.bm === 's' ? 'este sistema' : 'esta combinada'} de ${plural(c.legs.length, 'apuesta')}?`)) return true;
     cbPut(cbAll().filter(x => x.id !== d.cbdel)); uPaint(); render(); ($('[data-cbdel]') ?? $('.cbsec a'))?.focus(); return true;
   }
   if ('cbclr' in d) {
@@ -2793,8 +3053,7 @@ D.addEventListener('input', e => {
   save();
   const it = slipItems(), tot = $('#stot'); if (tot) tot.innerHTML = slipTotals(it);
   for (const x of it) { const v = $(`[data-sv="${CSS.escape(x.key)}"]`); if (v) v.innerHTML = x.q != null && x.fair != null && x.q > x.fair ? '<em class="val">Tu cuota paga más que la justa: tiene valor</em>' : ''; }
-  const sb = $('.sbar b'), ok = it.filter(x => x.odd != null);
-  if (sb && ok.length) sb.textContent = S.bm === 'c' ? 'Cuota ' + f2(ok.reduce((a, x) => a * x.odd, 1)) : eur(ok.reduce((a, x) => a + stake() * x.odd, 0));
+  const sb = $('.sbar b'); if (sb) sb.textContent = slipBar(it);
 });
 D.addEventListener('change', e => {
   const t = e.target, ab = S.ab[S.lg];
