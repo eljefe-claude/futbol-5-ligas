@@ -1466,9 +1466,75 @@ function optsOf(c, m, g, gp) {
   if (m.kind === 'hc') return linesFor(c, m, g, gp).flatMap(x => ['A' + x, 'B' + x]);
   return m.kind === 'yn' ? ['si', 'no'] : m.kind === 'w3' ? ['1', 'X', '2'] : ['1', '2'];
 }
+/* ---------- Generador: la racha y el rival ---------- */
+// Además del porcentaje y la cuota, el generador mira dos cosas de cada apuesta:
+//  · la racha: lo que pasó en los 5 últimos partidos frente a los 15 últimos (del equipo, o del jugador, de la apuesta);
+//  · el rival: lo fuerte que es (en las de ganador y hándicap) o lo que suele permitir de esa estadística frente al
+//    resto de la liga (en las de más o menos, también las de jugadores).
+// Las dos se juntan en un número de -1 (todo en contra) a +1 (todo a favor), y la lista se ordena por la cuota por
+// (1 + CTXW·ese número): con CTXW = 0,2, una cuota de 3,00 con todo en contra (2,40) queda por detrás de una de 2,50
+// sin nada en contra. Así siguen saliendo primero las de cuota más alta, pero las que van en contra bajan.
+const CTXW = .2, clamp1 = v => Math.max(-1, Math.min(1, v));
+const mean = a => a.length ? a.reduce((x, y) => x + y, 0) / a.length : null;
+const CST = { pts: ['p'], reb: ['reb'], ast: ['ast'], tp: ['tp'], stl: ['stl'], pra: ['p', 'reb', 'ast'] };
+const CSN = { p: 'puntos', reb: 'rebotes', ast: 'asistencias', tp: 'triples', stl: 'robos' };
+function ctxKit() {
+  const K = { al: {}, lg: {}, c: {}, rw: {} };
+  const val = (s, st) => s?.[st] ?? null;
+  // lo que permite un equipo de una estadística (lo que le hacen sus rivales) en sus 10 últimos partidos
+  K.allowed = (t, st) => t + st in K.al ? K.al[t + st] : (K.al[t + st] = mean(pick(t, 10, 'all').map(x => val(x.A, st)).filter(v => v != null)));
+  // lo mismo frente al resto de la liga: de -1 (de los que menos permiten) a +1 (de los que más)
+  K.z = (t, st) => {
+    const lg = K.lg[st] ??= (() => { const v = L.teams.map(x => K.allowed(x.id, st)).filter(v => v != null), m = mean(v); return { m, sd: Math.sqrt(mean(v.map(x => (x - m) ** 2)) ?? 0) || 1 }; })();
+    const a = K.allowed(t, st); return a == null || lg.m == null ? 0 : clamp1((a - lg.m) / lg.sd / 2);
+  };
+  K.row = t => t in K.rw ? K.rw[t] : K.rw[t] = L.groups.flatMap(g => g.rows.map(r => ({ ...r, g }))).find(r => r.T.id === t) ?? null;
+  // fuerza: porcentaje de victorias de la temporada
+  K.str = t => { const r = K.row(t); if (r?.wp != null) return +r.wp; const l = pick(t, 0, 'all'); return l.length ? l.filter(x => x.res === 'V').length / l.length : .5; };
+  K.rank = t => { const r = K.row(t); return r ? `${r.seed}º del ${r.g.conf === 'E' ? 'Este' : 'Oeste'} (${r.v}-${r.d})` : ''; };
+  K.rec = t => { const l = pick(t, 5, 'all'), v = l.filter(x => x.res === 'V').length; return `${TT(t).ab} ${v}-${l.length - v}`; };
+  K.cs = (f, n) => K.c[f.id + '|' + n] ??= { h: f.h, a: f.a, sp: false, la: pick(f.h, n, 'all'), lb: pick(f.a, n, 'all') };
+  return K;
+}
+// porcentaje de un jugador en sus n últimos partidos con el equipo
+function pRate(m, o, t, n) {
+  const ap = papps(m.pid, t).slice(0, n); if (ap.length < 3) return null;
+  const ov = ap.filter(z => PV[m.st](z.l) > +o.slice(1)).length / ap.length;
+  return o[0] === 'o' ? ov : 1 - ov;
+}
+function ctxOf(f, m, o, K) {
+  const A = f.h, B = f.a, t = m.isP ? (m.side === 'A' ? A : B) : null;
+  // la racha
+  const h5 = m.isP ? pRate(m, o, t, 5) : histP(K.cs(f, 5), m, o), h15 = m.isP ? pRate(m, o, t, 15) : histP(K.cs(f, 15), m, o);
+  const r = h5 == null || h15 == null ? 0 : clamp1((h5 - h15) / .4);
+  // el rival
+  let side = null, sg = 0, sts = null;
+  if (m.isP) { side = m.side; sg = o[0] === 'o' ? 1 : -1; sts = CST[m.st]; }
+  else if (m.kind === 'ml' || m.kind === 'w3') side = o === '1' ? 'A' : o === '2' ? 'B' : null;
+  else if (m.kind === 'hc') side = o[0];
+  else if (m.kind === 'line') { sg = o[0] === 'o' ? 1 : -1; sts = [m.st]; side = m.who === 'tot' ? null : m.who; }
+  const own = side === 'A' ? A : B, opp = side === 'A' ? B : A, zz = tt => mean(sts.map(s => K.z(tt, s)));
+  let v = 0, rv = '';
+  if (side && !sts) { v = clamp1((K.str(own) - K.str(opp)) * 2.5); rv = `rival: ${TT(opp).ab}${K.rank(opp) ? ', ' + K.rank(opp) : ''}`; }
+  else if (side && sts) {
+    // lo que permite el rival de esa estadística y, un poco, lo fuerte que es cada equipo
+    const q = zz(opp); v = sg * (.7 * q + .3 * clamp1((K.str(own) - K.str(opp)) * 2.5));
+    rv = `rival: ${TT(opp).ab}${K.rank(opp) ? ', ' + K.rank(opp) : ''}${Math.abs(q) >= .25 && sts.length === 1 ? `, de los que ${q > 0 ? 'más' : 'menos'} ${CSN[sts[0]]} permiten` : ''}`;
+  } else if (sts) { const q = (zz(A) + zz(B)) / 2; v = sg * q; if (Math.abs(q) >= .25) rv = `los dos permiten ${q > 0 ? 'más' : 'menos'} ${CSN[sts[0]]} que la media`; }
+  const fz = m.kind === 'ml' || m.kind === 'w3' || m.kind === 'hc', rc = side ? `racha ${K.rec(own)}` : `racha ${K.rec(A)} y ${K.rec(B)}`;
+  // en las de estadísticas de equipo, también cómo le fue a esa apuesta en los 5 últimos (en las de ganador, ya es la racha)
+  const rt = m.isP ? (h5 == null ? '' : `en sus 5 últimos, ${pTxt(h5)}`) : fz || h5 == null ? rc : `${rc} · esta apuesta, ${pTxt(h5)} en los 5 últimos`;
+  return { v: clamp1(.5 * r + .5 * v), t: [rt, rv].filter(Boolean).join(' · ') };
+}
+// texto de la racha y el rival de una apuesta, para la lista
+const gCtx = z => {
+  const x = z.cx; if (!x) return '';
+  const w = x.v >= .2 ? ['fav', 'A favor'] : x.v <= -.2 ? ['con', 'En contra'] : ['neu', 'Neutral'];
+  return `<span class="gcx ${w[0]}"><b>${w[1]}</b> · ${esc(x.t)}</span>`;
+};
 // o: { pct: lo mínimo (0,9 = 90%) del porcentaje de «Por partido» }
 function genCands(fx, o) {
-  const out = [];
+  const out = [], K = ctxKit();
   for (const f of fx) {
     const cf = betCtx(f.h, f.a, true), ch = betCtx(f.h, f.a, false); if (!cf || !ch) continue;
     const A = TT(f.h), B = TT(f.a);
@@ -1476,8 +1542,8 @@ function genCands(fx, o) {
     const add1 = (m, ov, who, lab, ex) => {
       const h = histP(ch, m, ov); if (h == null || h < o.pct - 1e-9) return;
       const p = betP(cf, m, ov); if (p == null || p > GMAX) return;
-      const ro = bookOdd(f.h, f.a, m, ov);
-      out.push({ f, m, o: ov, p, h, who, lab, odd: ro?.odd ?? oddOf(m, p), real: !!ro, ...ex });
+      const ro = bookOdd(f.h, f.a, m, ov), odd = ro?.odd ?? oddOf(m, p), cx = ctxOf(f, m, ov, K);
+      out.push({ f, m, o: ov, p, h, who, lab, odd, real: !!ro, cx, sc: odd * (1 + CTXW * cx.v), ...ex });
     };
     const fewT = { few: teamFew(ch, A, B) };
     for (const m of BM) for (const ov of optsOf(cf, m, gO, gP)) add1(m, ov, f.id + m.k, `${mName(m, A, B)}: ${optLab(m, ov, A, B)}`, fewT);
@@ -1501,7 +1567,7 @@ function genCands(fx, o) {
 // n apuestas, las de cuota más alta, repartidas entre los partidos: una por estadística de cada jugador y por mercado y,
 // mientras se pueda, pocas por partido. En la lista, las de cuota más alta arriba.
 function genPick(cands, n, type) {
-  const qz = z => z.odd ?? oddOf(z.m, z.p);
+  const qz = z => z.sc ?? z.odd ?? oddOf(z.m, z.p);
   const byQ = (a, b) => qz(b) - qz(a) || b.h - a.h, l = cands.filter(z => type === 'all' || (type === 'p') === !!z.m.isP).sort(byQ);
   const games = new Set(l.map(z => z.f.id)).size, capG = Math.max(2, Math.ceil(n / Math.max(1, games)));
   const out = [], used = new Set(), perG = {};
@@ -1607,13 +1673,14 @@ function vGen() {
     const inSlip = new Set(S.slip.map(slipKey)), gm = G.games, t0 = gm[0].dt, t1 = gm.at(-1).dt, same = t0.toDateString() === t1.toDateString();
     const dTxt = G.some ? plural(gm.length, 'partido elegido', 'partidos elegidos') : yJoin(G.days.map(x => x.lab === 'Hoy' || x.lab === 'Mañana' ? x.lab.toLowerCase() : x.wd));
     const head = `<div class="hd"><div><h2>${GEN.length ? plural(GEN.length, 'apuesta') : 'Sin apuestas'} · ${esc(dTxt)}</h2>
-      <p class="mut">${plural(gm.length, 'partido')}, ${+t0 === +t1 ? `a las ${hhmm(t0)}` : same ? `de las ${hhmm(t0)} a las ${hhmm(t1)}` : `del ${dsh(t0)}, ${hhmm(t0)}, al ${dsh(t1)}, ${hhmm(t1)}`} (hora de aquí). Todas se dieron en al menos un ${S.gp}% de ${wTxt}, el mismo porcentaje que en «Por partido». Primero, las que más pagan.</p></div>
+      <p class="mut">${plural(gm.length, 'partido')}, ${+t0 === +t1 ? `a las ${hhmm(t0)}` : same ? `de las ${hhmm(t0)} a las ${hhmm(t1)}` : `del ${dsh(t0)}, ${hhmm(t0)}, al ${dsh(t1)}, ${hhmm(t1)}`} (hora de aquí). Todas se dieron en al menos un ${S.gp}% de ${wTxt}, el mismo porcentaje que en «Por partido».</p>
+      <p class="gnote">Primero salen las de <b>cuota aproximada más alta</b>, pero también cuenta la <b>racha</b> de cada equipo y jugador y lo fuerte que es el <b>rival</b> (por ejemplo, si juega contra los primeros de la conferencia): las que van a favor suben en la lista y las que van en contra bajan.</p></div>
       ${GEN.length ? `<div class="gact"><button type="button" class="more sm" data-gcopy>Copiar la lista</button><button type="button" class="more sm" data-gall>Añadir todas al boleto</button>${S.gx.length ? '<button type="button" class="more sm" data-greset>Volver a la lista de antes de cambiar</button>' : ''}</div>` : ''}</div>
       ${GEN.length ? `<p class="gapx">${GEN.some(z => z.real) ? 'Las marcadas «casa» son las cuotas reales de la casa; las demás, una aproximación de lo que suelen pagar.' : 'Las cuotas son una aproximación de lo que suelen pagar las casas de apuestas.'} En la tuya pueden ser algo distintas.</p>` : ''}`;
     const tips = [S.gp > 60 ? 'un porcentaje más bajo' : '', G.some || G.days.length < G.sl.length ? 'más partidos o días' : '', S.gt !== 'all' ? '«Todo»' : '', S.gou !== 'all' ? '«Todas» en «Más o menos»' : '', gSel().length ? '«Todas» en «Estadísticas»' : '', S.gpe !== 'all' && S.gt !== 'p' ? '«Todo» en «Parte»' : '', S.gav !== 'all' ? '«Mostrar todas» en «Avisos»' : '', S.bv === 'split' ? '«Casa y fuera»' : ''].filter(Boolean);
     list = head + (GEN.length ? `<ol class="gl">${GEN.map((z, i) => {
       const key = genKey(z), H = TT(z.f.h), A = TT(z.f.a);
-      return `<li><span class="gn num">${i + 1}</span><div class="gt"><b>${esc(z.lab)}</b>${gWarn(z)}
+      return `<li><span class="gn num">${i + 1}</span><div class="gt"><b>${esc(z.lab)}</b>${gWarn(z)}${gCtx(z)}
         <small><span class="tn">${badge(H, 16)}${esc(H.ab)} - ${esc(A.ab)}${badge(A, 16)}</span> · ${esc(fdt(z.f.dt))}</small>
         <span class="gh"><em>${esc(genHit(z))}</em><span>${z.m.isP ? 'en sus partidos' : 'media de los dos equipos'}</span></span></div>
         <div class="gbtn"><button type="button" class="bo" data-bet="${esc(key)}" aria-pressed="${inSlip.has(key)}" aria-label="${esc(`${z.lab}, ${H.n} - ${A.n}. ${z.real ? 'Cuota de la casa' : 'Cuota aproximada'} ${f2(z.odd ?? oddOf(z.m, z.p))}. ${inSlip.has(key) ? 'Quitar del' : 'Añadir al'} boleto`)}"><span>${inSlip.has(key) ? 'En el boleto' : 'Añadir'}</span><b class="num">${f2(z.odd ?? oddOf(z.m, z.p))}</b>${z.real ? '<small>casa</small>' : ''}</button>
@@ -1629,6 +1696,7 @@ function vGen() {
   <section class="wrap sec"><div class="bgrid"><div class="bmain"><article class="card gcard">${list}</article>
     <details class="card bhow"><summary>¿Cómo se eligen y cuánto aciertan?</summary>
     <p>Recorre todos los botones de «Por partido» de los partidos elegidos (ganador, hándicap, puntos, rebotes, asistencias, triples, prórroga, mitades y cuartos, y las apuestas de jugadores) y se queda con los que tienen un porcentaje igual o mayor que el que eliges. <b>El porcentaje y la cuota son los mismos que en «Por partido»</b>: el porcentaje es lo que pasó en los 5 o 10 últimos partidos o en la temporada (en las de equipo, la media de los dos equipos) y la cuota sale de nuestro cálculo y no cambia. Primero salen las que más pagan: como mucho una de cada estadística de cada jugador y de cada mercado, repartidas entre los partidos. Solo salen jugadores que jugaron el último partido de su equipo.</p>
+    <p><b>La racha y el rival.</b> Cada apuesta lleva debajo si va <b>a favor</b>, <b>en contra</b> o es <b>neutral</b>, y por qué. La racha es lo que pasó en los 5 últimos partidos frente a los 15 últimos (del equipo o del jugador). El rival cuenta de dos formas: en las de ganador y hándicap, lo fuerte que es (su porcentaje de victorias y su puesto en la conferencia); en las de más o menos (también las de jugadores), lo que suele permitir de esa estadística frente al resto de equipos (por ejemplo, si es de los que menos puntos encajan) y, un poco, lo fuerte que es cada equipo. Con todo eso, las que van en contra bajan en la lista aunque paguen más. Hay estadísticas a las que el rival casi no les cambia nada, pero se tiene en cuenta igual.</p>
     <p>«Cambiar» quita esa apuesta y pone en su sitio la siguiente de cuota más alta que cumpla lo mismo (de otra estadística u otro mercado).</p>
     <p><b>Avisos</b> (en amarillo o en rojo): un jugador en duda en el parte de lesiones de la NBA, o un porcentaje que sale de menos partidos de lo normal (porque el jugador lleva pocos partidos con su equipo o se ha perdido varios). Los jugadores de baja, sancionados o con pocas opciones de jugar no salen. Con «Solo sin avisos» se quitan las que tienen aviso.</p>
     <p>«Estadísticas» deja solo las que marques (puedes marcar varias): están las que ofrecen las casas de apuestas. «Parte» deja solo las del partido entero o solo las de mitades y cuartos (las de jugadores son todas del partido entero).</p>
@@ -2197,7 +2265,7 @@ D.addEventListener('click', e => {
     go(); return;
   }
   if ('gcopy' in d) {
-    const txt = GEN.map((z, i) => `${i + 1}. ${TT(z.f.h).n} - ${TT(z.f.a).n} (${fdt(z.f.dt)}): ${z.lab} · ${genHit(z)} · ${z.real ? 'cuota casa' : 'cuota aprox.'} ${f2(z.odd ?? oddOf(z.m, z.p))}`).join('\n');
+    const txt = GEN.map((z, i) => `${i + 1}. ${TT(z.f.h).n} - ${TT(z.f.a).n} (${fdt(z.f.dt)}): ${z.lab} · ${genHit(z)} · ${z.real ? 'cuota casa' : 'cuota aprox.'} ${f2(z.odd ?? oddOf(z.m, z.p))}${z.cx ? ` · ${z.cx.v >= .2 ? 'a favor' : z.cx.v <= -.2 ? 'en contra' : 'neutral'}: ${z.cx.t}` : ''}`).join('\n');
     const done = ok => { b.textContent = ok ? 'Copiada' : 'No se ha podido copiar'; setTimeout(() => { b.textContent = 'Copiar la lista'; }, 2000); };
     (navigator.clipboard?.writeText(txt) ?? Promise.reject()).then(() => done(true), () => done(false));
     return;

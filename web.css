@@ -675,6 +675,12 @@ section.home p.hsub{margin:8px 0 0;color:var(--mut);font-size:16px}
 .gl .gwn,.gl .gok{display:block;padding:2px 0 2px 8px;border-left:3px solid #e0a100;font-size:12.5px;line-height:1.35;color:light-dark(#7a5600,#f3c44d)}
 .gl .gwn.l2{border-color:#d64545;color:light-dark(#9b1c1c,#ff9a9a)}
 .gl .gok{border-color:#2e9e5b;color:light-dark(#1d6b3c,#7fdca3)}
+/* generador: la racha y el rival de cada apuesta, y la nota de cómo se ordena */
+.gl .gcx{display:block;font-size:12px;line-height:1.35;color:var(--mut)}
+.gl .gt .gcx b{font-size:inherit;font-weight:700}
+.gl .gt .gcx.fav b{color:light-dark(#1d6b3c,#7fdca3)}
+.gl .gt .gcx.con b{color:light-dark(#9b1c1c,#ff9a9a)}
+.gnote{margin:6px 0 0;padding:5px 9px;border-radius:7px;border:1px solid color-mix(in srgb,var(--acc) 55%,var(--line));background:color-mix(in srgb,var(--acc) 9%,var(--card));font-size:12.5px;line-height:1.4}
 /* la tarjeta o la ficha a la que lleva «Analizar» del generador se marca un momento; gnote: de dónde sale su porcentaje */
 .gnote{margin:0 0 10px;padding:8px 10px;border-radius:8px;background:color-mix(in srgb,var(--hi) 10%,var(--card));font-size:13px;line-height:1.4}
 .gfl{animation:gfl 2.4s ease-out}
