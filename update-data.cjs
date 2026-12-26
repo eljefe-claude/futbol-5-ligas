@@ -5,7 +5,8 @@
 //                           tiros, tiros a puerta, posesión, goles y tarjetas con su minuto, ronda;
 //                           clasificación oficial de ESPN, próximos partidos y calendario completo de la
 //                           temporada actual (cal) con jornadas o fases
-//   data/<id>-players.json  estadísticas de cada jugador en cada partido de la temporada actual
+//   data/<id>-players.json  estadísticas de cada jugador en cada partido de la temporada actual (también
+//                           las faltas que recibe)
 //                           y plantilla oficial de cada equipo (sq)
 //                           (con minutos jugados y posición según la plantilla de ESPN)
 // y además data/index.json: catálogo de competiciones y equipos (en qué competiciones juega cada uno).
@@ -237,11 +238,17 @@ function parsePlayers(sum, info) {
       for (const x of p.stats ?? []) s[x.name] = Number(x.value) || 0;
       const pos = POS(p.position?.abbreviation);
       if (!info[id] || (pos && !info[id][1])) info[id] = [p.athlete.displayName ?? '', pos, p.jersey ?? '', String(r.team?.id ?? '')];
-      // [id, titular, goles, asistencias, tiros, tiros a puerta, faltas, amarillas, rojas, minutos]
-      out[side].push([id, p.starter ? 1 : 0, s.totalGoals || 0, s.goalAssists || 0, s.totalShots || 0, s.shotsOnTarget || 0, s.foulsCommitted || 0, s.yellowCards || 0, s.redCards || 0, minutes(p)]);
+      // [id, titular, goles, asistencias, tiros, tiros a puerta, faltas, amarillas, rojas, minutos, faltas recibidas]
+      // (faltas recibidas: null si ESPN no las da)
+      out[side].push([id, p.starter ? 1 : 0, s.totalGoals || 0, s.goalAssists || 0, s.totalShots || 0, s.shotsOnTarget || 0, s.foulsCommitted || 0, s.yellowCards || 0, s.redCards || 0, minutes(p),
+        'foulsSuffered' in s ? s.foulsSuffered : null]);
     }
   }
-  return out.h?.length && out.a?.length ? out : null;
+  if (!out.h?.length || !out.a?.length) return null;
+  // si ESPN pone 0 faltas recibidas a todos en un partido con faltas, es que no las tiene
+  const all = [...out.h, ...out.a];
+  if (!all.some(l => l[10] > 0) && all.some(l => l[6] > 0)) for (const l of all) l[10] = null;
+  return out;
 }
 
 // Córners, faltas y tiros de la 1ª parte a partir de las jugadas (play-by-play) del partido.
@@ -547,7 +554,10 @@ async function updateComp([id, name, short, country, type, past, lg]) {
   // lines: null = ESPN no tiene alineaciones de ese partido (pasa en las primeras rondas de copa): no se vuelve a pedir
   const old = Date.now() - 3 * 864e5, newLines = [];
   const pkOld = m => m.pk == null || (m.pk > 0 && m.pk < PK_V);
-  const sums = matches.filter(m => pkOld(m) || (m.s === season && !(m.id in lines)));
+  // líneas de antes de guardar las faltas recibidas: se vuelven a pedir (una vez)
+  const oldLine = l => !!l && [...(l.h ?? []), ...(l.a ?? [])].some(r => r.length < 11);
+  const needLine = m => m.s === season && (!(m.id in lines) || oldLine(lines[m.id]));
+  const sums = matches.filter(m => pkOld(m) || needLine(m));
   await pool(sums, 8, async m => {
     const sum = await get(`${BASE}/${id}/summary?event=${m.id}`);
     if (!sum) return; // fallo de red: se reintenta otro día
@@ -555,9 +565,9 @@ async function updateComp([id, name, short, country, type, past, lg]) {
       const mp = missedPens(sum, m);
       if (mp) { m.pk = PK_V; m.ev = m.ev.filter(e => e[1] !== 'M').concat(mp).sort((a, b) => evAt(a) - evAt(b)); } else if (Date.parse(m.d) < old) m.pk = 0;
     }
-    if (m.s === season && !(m.id in lines)) {
-      const p = parsePlayers(sum, info);
-      if (p) { lines[m.id] = p; newLines.push(m); } else if (Date.parse(m.d) < old) lines[m.id] = null;
+    if (needLine(m)) {
+      const had = m.id in lines, p = parsePlayers(sum, info);
+      if (p) { lines[m.id] = p; if (!had) newLines.push(m); } else if (!had && Date.parse(m.d) < old) lines[m.id] = null;
     }
   });
   const noHalf = matches.filter(m => m.s === season && (!m.hp || (m.et && m.hp < 2)));
